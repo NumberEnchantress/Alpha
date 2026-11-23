@@ -13,6 +13,8 @@
   var el = null, svg = null, layout = null, marker = null, markerEst = null, markerRing = null, title = null, lastHi = [];
   var k = 1; // floor units per "standard" unit: a 100-wide floor has k = 1
   var unitOrder = [];
+  // Zoom: the viewBox shows 1/z of the floor (same shape as the whole), z from 1 (whole floor) to ZMAX.
+  var full = null, view = null, z = 1, ZMAX = 5;
 
   // A rect may be turned (rect.rot, degrees clockwise about its centre), for
   // shelving set at an angle. Its face (N, E, S, W) is a side of the turned
@@ -107,6 +109,7 @@
     parts.push('</svg>');
     el.innerHTML = parts.join('');
     svg = el.firstChild;
+    full = { x: -k, y: -k, w: W + 2 * k, h: D + 2 * k }; z = 1; setView(full.x, full.y, 1);
     // Click, tap, or Enter / Space on a section shows it in the shelf view.
     // The map is one stop for Tab; the arrow keys move between sections.
     var units = svg.querySelectorAll('g.unit');
@@ -127,6 +130,7 @@
         var all = unitOrder, i = all.indexOf(g), next = all[(i + d + all.length) % all.length];
         g.setAttribute('tabindex', '-1'); next.setAttribute('tabindex', '0'); next.focus();
       });
+      zoomEvents();
     }
     marker = el.querySelector('#map-marker');
     markerEst = marker.querySelector('.marker-est');
@@ -221,15 +225,18 @@
     }
     keepInView();
   }
-  function keepInView() { if (focus && box && (box.w < minW - 1 || box.h < minH - 1)) scrollTo(focus); }
+  function keepInView() {
+    if (focus && z > 1) panToSee(focus);
+    if (focus && box && (box.w < minW - 1 || box.h < minH - 1)) scrollTo(focus);
+  }
 
   // When the pane is smaller than the map's smallest size, it scrolls: bring
   // the marker to the middle. Sizes come from the ResizeObserver, so this
   // reads no layout.
   function scrollTo(p) {
-    var W = layout.width + 2 * k, D = layout.depth + 2 * k;
+    var W = view.w, D = view.h; // the part of the floor drawn (all of it unless zoomed)
     var sw = Math.max(box.w, minW), sh = Math.max(box.h, minH), s = Math.min(sw / W, sh / D);
-    var x = (sw - W * s) / 2 + (p[0] + k) * s, y = (sh - D * s) / 2 + (p[1] + k) * s;
+    var x = (sw - W * s) / 2 + (p[0] - view.x) * s, y = (sh - D * s) / 2 + (p[1] - view.y) * s;
     el.scrollLeft = Math.max(0, x - box.w / 2); el.scrollTop = Math.max(0, y - box.h / 2);
   }
 
@@ -269,7 +276,109 @@
     if (Alpha.map.onPick) Alpha.map.onPick(g.getAttribute('data-loc'), g.getAttribute('data-unit'));
   }
 
+  /* Zoom and pan. The wheel (with or without Ctrl) zooms about the pointer;
+     two fingers pinch-zoom about the point between them; a drag (mouse or
+     one finger) pans when zoomed in, and otherwise scrolls the pane (and, for
+     a finger, the page), since touch-action: none hands every touch to us. A
+     press that does not move more than a few pixels is still a click or tap
+     on a section. Only the viewBox changes, so strokes and the readable-size
+     floor (minW, minH) are untouched. */
+  function setView(x, y, zz) {
+    z = Math.max(1, Math.min(ZMAX, zz));
+    var w = full.w / z, h = full.h / z;
+    x = Math.max(full.x, Math.min(full.x + full.w - w, x));
+    y = Math.max(full.y, Math.min(full.y + full.h - h, y));
+    view = { x: x, y: y, w: w, h: h };
+    svg.setAttribute('viewBox', x + ' ' + y + ' ' + w + ' ' + h);
+    el.classList.toggle('zoomed', z > 1.001);
+  }
+  function toFloor(cx, cy) {
+    var m = svg.getScreenCTM();
+    if (!m) return null;
+    var pt = svg.createSVGPoint(); pt.x = cx; pt.y = cy;
+    return pt.matrixTransform(m.inverse());
+  }
+  // Zoom by f keeping the floor point under (cx, cy) where it is on screen.
+  function zoomAt(cx, cy, f) {
+    var p = toFloor(cx, cy);
+    if (!p) return;
+    var z2 = Math.max(1, Math.min(ZMAX, z * f)), r = z / z2;
+    setView(p.x - (p.x - view.x) * r, p.y - (p.y - view.y) * r, z2);
+  }
+  // Pan by (dx, dy) screen pixels; returns what the viewBox could not take.
+  function panBy(dx, dy) {
+    var m = svg.getScreenCTM(), s = m ? m.a : 1, x = view.x, y = view.y;
+    setView(x - dx / s, y - dy / s, z);
+    return [dx - (x - view.x) * s, dy - (y - view.y) * s];
+  }
+  // When zoomed in, bring a floor point into view (to the middle) if it is near or past the edge.
+  function panToSee(p) {
+    var mx = view.w * 0.1, my = view.h * 0.1;
+    if (p[0] < view.x + mx || p[0] > view.x + view.w - mx || p[1] < view.y + my || p[1] > view.y + view.h - my)
+      setView(p[0] - view.w / 2, p[1] - view.h / 2, z);
+  }
+  function zoomEvents() {
+    var pts = new Map(), start = null, moved = false, endAt = 0, SLOP = 6;
+    el.addEventListener('wheel', function (e) {
+      if (!svg) return;
+      e.preventDefault();
+      var dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+      zoomAt(e.clientX, e.clientY, Math.exp(-Math.max(-300, Math.min(300, dy)) * 0.002));
+    }, { passive: false });
+    el.addEventListener('pointerdown', function (e) {
+      if (!svg || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (e.isPrimary) { pts.clear(); start = { x: e.clientX, y: e.clientY }; moved = false; }
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' });
+      if (pts.size > 1) moved = true; // a pinch is never a tap
+    });
+    el.addEventListener('pointermove', function (e) {
+      var prev = pts.get(e.pointerId);
+      if (!prev) return;
+      var cur = { x: e.clientX, y: e.clientY, touch: prev.touch };
+      if (pts.size === 1) {
+        if (!moved && Math.hypot(cur.x - start.x, cur.y - start.y) <= SLOP) return;
+        if (!moved) { moved = true; try { el.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ } el.classList.add('panning'); }
+        pts.set(e.pointerId, cur);
+        var left = panBy(cur.x - prev.x, cur.y - prev.y);
+        var t0 = el.scrollTop, l0 = el.scrollLeft;
+        el.scrollLeft = l0 - left[0]; el.scrollTop = t0 - left[1];
+        var restY = left[1] + (el.scrollTop - t0);
+        if (cur.touch && Math.abs(restY) > 0.5) window.scrollBy(0, -restY);
+        return;
+      }
+      // Two fingers: the first two pressed.
+      var ids = Array.from(pts.keys()).slice(0, 2);
+      if (ids.indexOf(e.pointerId) < 0) { pts.set(e.pointerId, cur); return; }
+      var a0 = pts.get(ids[0]), b0 = pts.get(ids[1]);
+      pts.set(e.pointerId, cur);
+      var a1 = pts.get(ids[0]), b1 = pts.get(ids[1]);
+      var d0 = Math.hypot(a0.x - b0.x, a0.y - b0.y), d1 = Math.hypot(a1.x - b1.x, a1.y - b1.y);
+      var mx0 = (a0.x + b0.x) / 2, my0 = (a0.y + b0.y) / 2, mx1 = (a1.x + b1.x) / 2, my1 = (a1.y + b1.y) / 2;
+      // zoom about where the middle was, then move that point to where the middle is
+      if (d0 > 0 && d1 > 0) zoomAt(mx0, my0, d1 / d0);
+      panBy(mx1 - mx0, my1 - my0);
+    });
+    function end(e) {
+      pts.delete(e.pointerId);
+      if (!pts.size) { el.classList.remove('panning'); endAt = Date.now(); }
+    }
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    // A press that panned or pinched is not a click on a section.
+    el.addEventListener('click', function (e) {
+      if (moved && !pts.size && Date.now() - endAt < 500) { e.stopPropagation(); e.preventDefault(); }
+      moved = false;
+    }, true);
+    // A section reached by the arrow keys comes into view when zoomed in.
+    el.addEventListener('focusin', function (e) {
+      var g = e.target.closest && e.target.closest('g.unit');
+      if (!g || z <= 1) return;
+      var b = g.getBBox();
+      panToSee([b.x + b.width / 2, b.y + b.height / 2]);
+    });
+  }
+
   function cssEsc(s) { return String(s).replace(/["\\]/g, '\\$&'); }
 
-  Alpha.map = { init: init, show: show };
+  Alpha.map = { init: init, show: show, zoom: function () { return z; } };
 })(window.Alpha);

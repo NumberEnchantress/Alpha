@@ -187,6 +187,10 @@ button.chip:hover { border-color: var(--sel-line); }
 /* Map and shelf view */
 .map, .elev { flex: 1; min-height: 0; position: relative; }
 .map { overflow: auto; } /* the map has a smallest size (map.js) and scrolls below it */
+/* The map takes every touch itself: pinch zooms the map (not the page), a drag pans (map.js). */
+.map { touch-action: none; }
+.map.zoomed { cursor: grab; }
+.map.panning, .map.panning g.unit { cursor: grabbing; }
 .map svg, .elev svg { width: 100%; height: 100%; display: block; }
 .elev { display: flex; flex-direction: column; overflow-y: auto; }
 .elev-head { padding: .45rem .6rem .2rem; }
