@@ -14,7 +14,7 @@
   var k = 1; // floor units per "standard" unit: a 100-wide floor has k = 1
   var unitOrder = [];
   // Zoom: the viewBox shows 1/z of the floor (same shape as the whole), z from 1 (whole floor) to ZMAX.
-  var full = null, view = null, z = 1, ZMAX = 5;
+  var full = null, view = null, z = 1, ZMAX = 5, fitMode = false, picking = false;
 
   // A rect may be turned (rect.rot, degrees clockwise about its centre), for
   // shelving set at an angle. Its face (N, E, S, W) is a side of the turned
@@ -140,7 +140,15 @@
     // smaller than that scrolls, and keeps the marker in view.
     var smallest = Math.min(minFont, 2.3 * k), per = 11 / smallest;
     minW = (W + 2 * k) * per; minH = (D + 2 * k) * per;
-    svg.style.minWidth = Math.ceil(minW) + 'px'; svg.style.minHeight = Math.ceil(minH) + 'px';
+    // On a narrow screen (a phone) the whole floor fits the pane at 1x instead, and pinch or the
+    // wheel zooms in to read the labels; elsewhere the smallest size stands.
+    var narrow = window.matchMedia ? window.matchMedia('(max-width: 760px)') : null;
+    var applyMin = function () {
+      var fit = fitMode = !!(narrow && narrow.matches);
+      svg.style.minWidth = fit ? '' : Math.ceil(minW) + 'px'; svg.style.minHeight = fit ? '' : Math.ceil(minH) + 'px';
+    };
+    applyMin();
+    if (narrow && !narrow._alphaMin) { narrow._alphaMin = true; (narrow.addEventListener ? narrow.addEventListener('change', function () { applyMin(); keepInView(); }) : narrow.addListener(applyMin)); }
     if (window.ResizeObserver && !mapRO) {
       mapRO = new ResizeObserver(function (en) { var r = en[0].contentRect; box = { w: r.width, h: r.height }; keepInView(); }); // also after a resize
       mapRO.observe(el);
@@ -223,11 +231,21 @@
         focus = p;
       }
     }
+    if (!picking) zoomToReadable();
     keepInView();
+  }
+  // A phone shows the whole floor at 1x; a newly chosen place zooms in once until the labels are
+  // readable (the same 11 px floor as minW and minH), with the place in the middle. The user can
+  // zoom out again; this runs only when a place is chosen, not on every resize.
+  function zoomToReadable() {
+    if (!fitMode || !focus) return;
+    var bw = box ? box.w : el.clientWidth, bh = box ? box.h : el.clientHeight;
+    var need = bw && bh ? Math.max(minW / bw, minH / bh) : 1;
+    if (z < need - 0.001) { var zz = Math.min(ZMAX, need); setView(focus[0] - full.w / zz / 2, focus[1] - full.h / zz / 2, zz); }
   }
   function keepInView() {
     if (focus && z > 1) panToSee(focus);
-    if (focus && box && (box.w < minW - 1 || box.h < minH - 1)) scrollTo(focus);
+    if (!fitMode && focus && box && (box.w < minW - 1 || box.h < minH - 1)) scrollTo(focus);
   }
 
   // When the pane is smaller than the map's smallest size, it scrolls: bring
@@ -273,7 +291,8 @@
     var all = svg.querySelectorAll('g.unit');
     for (var i = 0; i < all.length; i++) all[i].setAttribute('tabindex', all[i] === g ? '0' : '-1');
     if (document.activeElement !== g) try { g.focus({ preventScroll: true }); } catch (e) { /* older browsers */ }
-    if (Alpha.map.onPick) Alpha.map.onPick(g.getAttribute('data-loc'), g.getAttribute('data-unit'));
+    picking = true; // chosen on the map itself: keep the user's own zoom (no zoomToReadable)
+    try { if (Alpha.map.onPick) Alpha.map.onPick(g.getAttribute('data-loc'), g.getAttribute('data-unit')); } finally { picking = false; }
   }
 
   /* Zoom and pan. The wheel (with or without Ctrl) zooms about the pointer;
