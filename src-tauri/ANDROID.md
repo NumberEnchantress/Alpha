@@ -42,6 +42,27 @@ The APK lands in `src-tauri/gen/android/app/build/outputs/apk/universal/debug/`.
 
 To regenerate the Android project from scratch: `npx @tauri-apps/cli@2 android init`. That overwrites `gen/android/`, including the insets change in `MainActivity.kt`.
 
+## Build for a phone (release, arm64)
+
+A release build is about 11 MB, where the debug build is about 270 MB. From the repo root:
+
+```
+npx @tauri-apps/cli@2 android build --apk --ci --target aarch64      # compiles the optimised library, then stops in Gradle
+cd src-tauri/gen/android
+gradlew assembleArm64Release -PabiList=arm64-v8a -ParchList=arm64 -PtargetList=aarch64 -x rustBuildArm64Release -x rustBuildUniversalRelease
+```
+
+The first command builds `target/aarch64-linux-android/release/libalpha_lib.so` and puts it in `jniLibs/arm64-v8a`. Then it stops: Gradle's own Rust task can't find `npm.bat`, so the second command runs Gradle with that task skipped. If the library didn't land in `jniLibs/arm64-v8a`, copy it there by hand.
+
+Gradle writes an unsigned APK to `app/build/outputs/apk/arm64/release/`. Align and sign it (build-tools 36.1.0):
+
+```
+zipalign -f -p 4 app-arm64-release-unsigned.apk aligned.apk
+apksigner sign --ks <keystore> --ks-key-alias <alias> --out alpha-<version>-arm64.apk aligned.apk
+```
+
+For now it's signed with the SDK's debug keystore (`~/.android/debug.keystore`, alias `androiddebugkey`). Installs signed with one key can only be updated by builds signed with the same key. Sideloaded copies go in `Alpha/_dist/` (outside the repo), with install steps in `_dist/INSTALL.md`.
+
 ## Install and run
 
 ```
