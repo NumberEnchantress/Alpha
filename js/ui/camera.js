@@ -5,7 +5,7 @@
 (function (Alpha) {
   'use strict';
   var dlg = document.getElementById('camera'), built = false;
-  var stream = null, video = null, view = null, work = null, raf = 0, last = 0, frozen = false, result = null, recent = [];
+  var session = 0, said = '', stream = null, video = null, view = null, work = null, raf = 0, last = 0, frozen = false, result = null, recent = [];
   var MAX = 480, EVERY = 250;   // work size (longest side, px) and ms between counts
 
   function $(sel) { return dlg.querySelector(sel); }
@@ -18,7 +18,7 @@
       '<label class="cam-soon"><input type="radio" name="cam-mode" value="scan" disabled> Scan code <span>(coming)</span></label>' +
       '<label class="cam-soon"><input type="radio" name="cam-mode" value="identify" disabled> Identify pill <span>(coming)</span></label>' +
       '</div>' +
-      '<div class="cam-stage"><canvas class="cam-view" aria-label="Camera view with each counted pill outlined"></canvas>' +
+      '<div class="cam-stage"><canvas class="cam-view" role="img" aria-label="Camera view with each counted pill outlined"></canvas>' +
       '<p class="cam-msg" hidden></p></div>' +
       '<p class="cam-count" aria-live="polite"></p>' +
       '<p class="cam-tip">A matte tray in a colour that contrasts with the pills, even light, one layer, ' +
@@ -38,7 +38,8 @@
 
   function open() {
     if (!built) build();
-    frozen = false; result = null; recent = [];
+    frozen = false; result = null; recent = []; said = '';
+    var mine = ++session;   // a later open or a close makes this one stale
     $('[data-act=freeze]').textContent = 'Freeze'; $('[data-act=freeze]').setAttribute('aria-pressed', 'false');
     $('.cam-count').textContent = 'Starting the camera…';
     say('');
@@ -49,11 +50,12 @@
     }
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
       .then(function (s) {
-        if (!dlg.open) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+        if (mine !== session || !dlg.open) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
         stream = s; video.srcObject = s;
         return video.play().then(function () { raf = requestAnimationFrame(tick); });
       })
       .catch(function (e) {
+        if (mine !== session) return;
         $('.cam-count').textContent = '';
         say(e && e.name === 'NotAllowedError' ? 'Camera permission was refused. Allow it in the browser to count.' :
           e && e.name === 'NotFoundError' ? 'No camera was found.' : 'The camera could not start (' + (e && e.name || 'error') + ').');
@@ -61,6 +63,7 @@
   }
 
   function stop() {
+    session++;
     cancelAnimationFrame(raf); raf = 0;
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
     stream = null; if (video) video.srcObject = null;
@@ -102,9 +105,10 @@
     vx.setLineDash([]);
     var steady = recent.length >= 5 && recent.every(function (c) { return c === recent[0]; });
     var n = result.count;
-    $('.cam-count').textContent = n === 0 ? 'No pills found. Is the tray filling the picture?' :
+    var text = n === 0 ? 'No pills found. Is the tray filling the picture?' :
       'Counted ' + n + ', check it.' + (result.flagged ? ' ' + result.flagged + ' place' + (result.flagged > 1 ? 's' : '') + ' to check (red).' : '') +
       (frozen ? ' (frozen)' : steady ? ' Steady.' : '');
+    if (text !== said) { said = text; $('.cam-count').textContent = text; }
   }
 
   function toggleFreeze() {
