@@ -21,7 +21,7 @@
       '<div class="cam-stage"><canvas class="cam-view" role="img" aria-label="Camera view with each counted pill outlined"></canvas>' +
       '<p class="cam-msg" hidden></p></div>' +
       '<p class="cam-count" aria-live="polite"></p>' +
-      '<p class="cam-tip">The grey tray works for every pill colour; on clear plastic over white, white pills cannot be seen. Even light, one layer, ' +
+      '<p class="cam-tip">The grey tray works for every pill colour; white pills on clear plastic over white are counted with less confidence. Even light, one layer, ' +
       'and the tray filling the edges of the picture. Outlined in red: check these.</p>' +
       '<div class="dialog-actions"><button type="button" class="btn" data-act="freeze" aria-pressed="false">Freeze</button> ' +
       '<button type="button" class="btn" data-act="close">Close</button></div>';
@@ -96,7 +96,7 @@
       vx.strokeStyle = b.flag || result.unclear ? bad : ok;
       vx.setLineDash(b.flag ? [4, 3] : []);
       vx.strokeRect(b.x0 - 1.5, b.y0 - 1.5, b.x1 - b.x0 + 3, b.y1 - b.y0 + 3);
-      if (!result.unclear && (b.n > 1 || b.flag)) {
+      if (b.n > 1 || b.flag) {
         var label = (b.n > 1 ? b.n : '') + (b.flag ? '?' : '');
         vx.fillStyle = '#000'; vx.fillRect(b.cx - 11, b.cy - 9, 22, 18);
         vx.fillStyle = '#fff'; vx.fillText(label, b.cx, b.cy);
@@ -105,9 +105,9 @@
     vx.setLineDash([]);
     var steady = recent.length >= 5 && recent.every(function (c) { return c === recent[0]; });
     var n = result.count;
-    var text = result.unclear ? "Can't see the pills clearly: they look too much like the tray. Try the grey tray." :
-      n === 0 ? 'No pills found. Is the tray filling the picture?' :
+    var text = n === 0 ? 'No pills found. Is the tray filling the picture?' :
       'Counted ' + n + ', check it.' + (result.flagged ? ' ' + result.flagged + ' place' + (result.flagged > 1 ? 's' : '') + ' to check (red).' : '') +
+      (result.unclear && n ? ' Low confidence: the pills look a lot like the tray, so check this count closely.' : '') +
       (frozen ? ' (frozen)' : steady ? ' Steady.' : '');
     if (text !== said) { said = text; $('.cam-count').textContent = text; }
   }

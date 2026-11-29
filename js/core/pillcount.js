@@ -144,26 +144,37 @@
   }
 
   /* img: { data: RGBA bytes, width, height }. opts.minArea: smallest blob kept (pixels).
-   * Returns { count, flagged, unclear (true: don't trust any count; pills and tray look too alike), singleArea, tray: [r,g,b], threshold, blobs: [{ x0,y0,x1,y1, cx,cy, area,
+   * Returns { count, flagged, unclear (true: low confidence, pills and tray look alike; still counted), outlines, singleArea, tray: [r,g,b], threshold, blobs: [{ x0,y0,x1,y1, cx,cy, area,
    *   ratio, n, peaks, solidity, edge, flag }] } */
   // per-pixel tray colour [r,g,b,...]: mean of the non-pill pixels in each cell of a GxG grid,
   // bilinear between cell centres. Cells with too little tray fall back to the border colour.
   function localTray(d, w, h, tray) {
-    var G = 8, cw = w / G, ch = h / G, sum = new Float64Array(G * G * 3), cnt = new Float64Array(G * G), i, x, y;
-    var hist = new Uint32Array(256), dist = new Uint8Array(w * h), N = w * h;
+    // per cell: the mean of the pixels that read as tray on a first, global pass. Where too little of a
+    // cell reads as tray (strong uneven light, e.g. a bright corner), the cell's median is used instead.
+    var G = 8, cw = w / G, ch = h / G, N = w * h, i, x, y, k;
+    var sum = new Float64Array(G * G * 3), cnt = new Float64Array(G * G), all = new Uint32Array(G * G);
+    var hist = new Uint32Array(G * G * 3 * 256), dh = new Uint32Array(256), dist = new Uint8Array(N);
     for (i = 0; i < N; i++) {
       var r = d[i * 4] - tray[0], g = d[i * 4 + 1] - tray[1], b = d[i * 4 + 2] - tray[2];
-      dist[i] = Math.min(255, Math.round(Math.sqrt(r * r + g * g + b * b))); hist[dist[i]]++;
+      dist[i] = Math.min(255, Math.round(Math.sqrt(r * r + g * g + b * b))); dh[dist[i]]++;
     }
-    var t = Math.max(otsu(hist, N), MIN_CONTRAST) * 0.7;
+    var t = Math.max(otsu(dh, N), MIN_CONTRAST) * 0.7;
     for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
-      i = y * w + x; if (dist[i] > t) continue;
+      i = y * w + x;
       var c = Math.min(G - 1, (y / ch) | 0) * G + Math.min(G - 1, (x / cw) | 0);
+      for (k = 0; k < 3; k++) hist[(c * 3 + k) * 256 + d[i * 4 + k]]++;
+      all[c]++;
+      if (dist[i] > t) continue;
       sum[c * 3] += d[i * 4]; sum[c * 3 + 1] += d[i * 4 + 1]; sum[c * 3 + 2] += d[i * 4 + 2]; cnt[c]++;
     }
     var cell = new Float64Array(G * G * 3);
-    for (var c2 = 0; c2 < G * G; c2++) for (var k = 0; k < 3; k++)
-      cell[c2 * 3 + k] = cnt[c2] > cw * ch * 0.1 ? sum[c2 * 3 + k] / cnt[c2] : tray[k];
+    for (var c2 = 0; c2 < G * G; c2++) for (k = 0; k < 3; k++) {
+      if (cnt[c2] > all[c2] * 0.1) { cell[c2 * 3 + k] = sum[c2 * 3 + k] / cnt[c2]; continue; }
+      if (all[c2] < 16) { cell[c2 * 3 + k] = tray[k]; continue; }
+      var half = all[c2] / 2, acc = 0, base = (c2 * 3 + k) * 256, v = 0;
+      for (; v < 256; v++) { acc += hist[base + v]; if (acc >= half) break; }
+      cell[c2 * 3 + k] = v;
+    }
     var out = new Float32Array(N * 3);
     for (y = 0; y < h; y++) {
       var fy = Math.min(G - 1, Math.max(0, y / ch - 0.5)), y0 = Math.floor(fy), y1 = Math.min(G - 1, y0 + 1), ty = fy - y0;
@@ -177,6 +188,49 @@
       }
     }
     return out;
+  }
+
+  // pills from their outlines: brightness edges (Sobel), Otsu on edge strength, closed by dilating,
+  // holes filled (anything not reachable from the frame edge through non-edge pixels), then eroded back
+  function edgeMask(d, w, h) {
+    var N = w * h, L = new Float32Array(N), g = new Uint8Array(N), hist = new Uint32Array(256), i, x, y;
+    for (i = 0; i < N; i++) L[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+    for (y = 1; y < h - 1; y++) for (x = 1; x < w - 1; x++) {
+      i = y * w + x;
+      var gx = L[i - w + 1] + 2 * L[i + 1] + L[i + w + 1] - L[i - w - 1] - 2 * L[i - 1] - L[i + w - 1];
+      var gy = L[i + w - 1] + 2 * L[i + w] + L[i + w + 1] - L[i - w - 1] - 2 * L[i - w] - L[i - w + 1];
+      var v = Math.min(255, Math.round(Math.sqrt(gx * gx + gy * gy) / 4));
+      g[i] = v; hist[v]++;
+    }
+    var t = Math.max(otsu(hist, N), 6), m = new Uint8Array(N);
+    for (i = 0; i < N; i++) m[i] = g[i] > t ? 1 : 0;
+    m = dilate(m, w, h);
+    // flood the background from the frame edge; what it can't reach is inside an outline
+    var out = new Uint8Array(N), st = [];
+    for (x = 0; x < w; x++) { st.push(x, (h - 1) * w + x); }
+    for (y = 0; y < h; y++) { st.push(y * w, y * w + w - 1); }
+    while (st.length) {
+      var p = st.pop(); if (out[p] || m[p]) continue; out[p] = 1;
+      var px = p % w;
+      if (px > 0) st.push(p - 1); if (px < w - 1) st.push(p + 1); if (p >= w) st.push(p - w); if (p < N - w) st.push(p + w);
+    }
+    // enclosed areas: a pill's inside is filled; the small gaps between touching pills (well under a
+    // pill's inside) are left open, so they don't add area to a clump
+    var lab = new Int32Array(N), sizes = [0], k = 0;
+    for (i = 0; i < N; i++) {
+      if (out[i] || m[i] || lab[i]) continue;
+      k++; var n = 0; st.length = 0; st.push(i); lab[i] = k;
+      while (st.length) {
+        var q = st.pop(), qx = q % w; n++;
+        var nb = [qx > 0 ? q - 1 : -1, qx < w - 1 ? q + 1 : -1, q >= w ? q - w : -1, q < N - w ? q + w : -1];
+        for (var j = 0; j < 4; j++) { var z = nb[j]; if (z >= 0 && !out[z] && !m[z] && !lab[z]) { lab[z] = k; st.push(z); } }
+      }
+      sizes.push(n);
+    }
+    var big = median(sizes.slice(1)) * 0.35;
+    for (i = 0; i < N; i++) m[i] = m[i] || (lab[i] && sizes[lab[i]] >= big) ? 1 : 0;
+    for (i = 0; i < N; i++) if (lab[i] && sizes[lab[i]] < big) m[i] = 0;
+    return erode(erode(m, w, h), w, h);
   }
 
   // blobs from a 0/1 mask: area, box, centre, frame-edge contact, solidity
@@ -246,6 +300,14 @@
       var sol = function (s) { return median(s.blobs.map(function (bl) { return bl.solidity; })); };
       if (segB.blobs.length && sol(segB) > sol(segA) + 0.02) { pick = segB; t = B.t; ignored = true; }
     }
+    // third reading, for pills that look like the tray (white on white): their outlines. Edges (Sobel on
+    // brightness), joined up, holes filled. Used when its blobs are more pill-like than the others'.
+    var sol2 = function (s) { return median(s.blobs.map(function (bl) { return bl.solidity; })); };
+    var edgy = false;
+    if (pick.blobs.length && sol2(pick) < 0.85) {   // (an empty tray stays empty: edges of noise are not pills)
+      var segC = blobsOf(edgeMask(d, w, h), w, h, minArea);
+      if (segC.blobs.length && sol2(segC) > sol2(pick) + 0.05) { pick = segC; edgy = true; }
+    }
     var labels = pick.labels, blobs = pick.blobs;
 
     var convex = blobs.filter(function (bl) { return bl.solidity >= SOLID && !bl.edge; });
@@ -279,8 +341,10 @@
     // When the pills barely differ from the tray (white pills on clear plastic over white), what is found
     // is mostly edges and shadows: crescents, not pill shapes. Then no count is given at all.
     var shapes = median(blobs.map(function (bl) { return bl.solidity; }));
-    var unclear = blobs.length > 0 && shapes < UNCLEAR;
-    return { count: total, flagged: flagged, unclear: unclear, singleArea: single, tray: tray, threshold: t, shadowsIgnored: ignored, blobs: blobs };
+    // low confidence: the shapes found aren't pill-like, or only the outline reading could find them.
+    // A count is always given; this only adds a warning.
+    var unclear = blobs.length > 0 && (shapes < UNCLEAR || edgy);
+    return { count: total, flagged: flagged, unclear: unclear, outlines: edgy, singleArea: single, tray: tray, threshold: t, shadowsIgnored: ignored, blobs: blobs };
   }
 
   return { count: count, _otsu: otsu, _hullArea: hullArea };
