@@ -72,6 +72,7 @@ adb shell am start -n org.example.alpha.debug/org.example.alpha.MainActivity
 
 ## Android-side changes
 
+- `AndroidManifest.xml` declares `CAMERA` (and the camera feature as optional) for the Camera screen. Tauri's generated web-chrome client turns the page's `getUserMedia` request into Android's own permission prompt; on refusal the page shows its "refused" message.
 - `MainActivity.kt` pads the web view by the system bars, display cutout and keyboard. Android 15+ draws apps edge to edge, and without this the header sits under the status bar and the keyboard covers the results.
 
 ## Tested
