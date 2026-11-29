@@ -22,6 +22,7 @@
 
   var SOLID = 0.93;        // a blob at least this convex is taken as one pill when sizing
   var MIN_CONTRAST = 24;   // colour distance below which nothing counts as a pill
+  var UNCLEAR = 0.8;       // median blob solidity below this: the frame shows edges/shadows, not pills
 
   function median(a) {
     if (!a.length) return 0;
@@ -143,7 +144,7 @@
   }
 
   /* img: { data: RGBA bytes, width, height }. opts.minArea: smallest blob kept (pixels).
-   * Returns { count, flagged, singleArea, tray: [r,g,b], threshold, blobs: [{ x0,y0,x1,y1, cx,cy, area,
+   * Returns { count, flagged, unclear (true: don't trust any count; pills and tray look too alike), singleArea, tray: [r,g,b], threshold, blobs: [{ x0,y0,x1,y1, cx,cy, area,
    *   ratio, n, peaks, solidity, edge, flag }] } */
   // per-pixel tray colour [r,g,b,...]: mean of the non-pill pixels in each cell of a GxG grid,
   // bilinear between cell centres. Cells with too little tray fall back to the border colour.
@@ -275,7 +276,11 @@
       if (bl.flag) flagged++;
       delete bl.id;
     });
-    return { count: total, flagged: flagged, singleArea: single, tray: tray, threshold: t, shadowsIgnored: ignored, blobs: blobs };
+    // When the pills barely differ from the tray (white pills on clear plastic over white), what is found
+    // is mostly edges and shadows: crescents, not pill shapes. Then no count is given at all.
+    var shapes = median(blobs.map(function (bl) { return bl.solidity; }));
+    var unclear = blobs.length > 0 && shapes < UNCLEAR;
+    return { count: total, flagged: flagged, unclear: unclear, singleArea: single, tray: tray, threshold: t, shadowsIgnored: ignored, blobs: blobs };
   }
 
   return { count: count, _otsu: otsu, _hullArea: hullArea };
