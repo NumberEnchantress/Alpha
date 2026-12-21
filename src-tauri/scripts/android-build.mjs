@@ -10,6 +10,7 @@
 // Needs JAVA_HOME, ANDROID_HOME and NDK_HOME (see src-tauri/ANDROID.md).
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,8 +25,15 @@ const targets = [
   { rust: "x86_64", triple: "x86_64-linux-android", abi: "x86_64", arch: "x86_64" },
 ];
 
+// Rust writes source file paths into the library. Replace this PC's prefix so
+// the APK holds no local paths.
+const env = {
+  ...process.env,
+  RUSTFLAGS: `${process.env.RUSTFLAGS ?? ""} --remap-path-prefix=${homedir()}=/build`.trim(),
+};
+
 function run(cmd, args, cwd) {
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", shell: true });
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", shell: true, env });
   process.stdout.write(r.stdout ?? "");
   process.stderr.write(r.stderr ?? "");
   return r;

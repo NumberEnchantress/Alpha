@@ -47,6 +47,7 @@ To regenerate the Android project from scratch: `npx @tauri-apps/cli@2 android i
 A release build is about 11 MB, where the debug build is about 270 MB. From the repo root:
 
 ```
+export RUSTFLAGS="--remap-path-prefix=<your home folder>=/build"      # keeps local paths out of the library
 npx @tauri-apps/cli@2 android build --apk --ci --target aarch64      # compiles the optimised library, then stops in Gradle
 cd src-tauri/gen/android
 gradlew assembleArm64Release -PabiList=arm64-v8a -ParchList=arm64 -PtargetList=aarch64 -x rustBuildArm64Release -x rustBuildUniversalRelease
