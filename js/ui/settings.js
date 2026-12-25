@@ -294,13 +294,22 @@
 
   function open() { build(); dlg.showModal(); var c = dlg.querySelector('input:checked') || dlg.querySelector('input'); if (c) c.focus(); }
 
+  // After a dialog closes, the search box takes the focus again, except on a
+  // touch screen: there, focusing it brings up the keyboard over the page.
+  // (The browser may hand the focus back to the box itself: let that go too.)
+  function backToSearch(q) {
+    if (!q) return;
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) { if (document.activeElement === q) q.blur(); return; }
+    q.focus();
+  }
+
   function init(h) {
     hooks = h || {};
     Alpha.presetsUI.init();
     dlg = document.getElementById('settings');
     dlg.addEventListener('change', onDialogEvent);
     dlg.addEventListener('click', onDialogClick);
-    dlg.addEventListener('close', function () { document.getElementById('q').focus(); });
+    dlg.addEventListener('close', function () { backToSearch(document.getElementById('q')); });
     document.getElementById('settings-btn').addEventListener('click', open);
     // Settings changed in another window: take them, so an older window does
     // not later save its stale copy over them.

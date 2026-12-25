@@ -317,6 +317,15 @@
     Alpha.elevation.render($('elev'), loc, S.product);
   }
 
+  // After a dialog closes, the search box takes the focus again, except on a
+  // touch screen: there, focusing it brings up the keyboard over the page.
+  // (The browser may hand the focus back to the box itself: let that go too.)
+  function backToSearch(q) {
+    if (!q) return;
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) { if (document.activeElement === q) q.blur(); return; }
+    q.focus();
+  }
+
   // Jump straight to one NDC (used by "Show <preferred NDC>" buttons).
   function chooseNdc(n) {
     var input = $('q');
@@ -490,7 +499,7 @@
       if (b) chooseNdc(b.getAttribute('data-ndc'));
     });
     $('help-btn').addEventListener('click', function () { $('help').showModal(); });
-    $('help').addEventListener('close', function () { q.focus(); });
+    $('help').addEventListener('close', function () { backToSearch(q); });
     // Turning a phone upright after the page scrolled to the shelf (wider
     // layouts do) could leave the search box above the screen: bring its
     // label back into view when the layout becomes one column.
