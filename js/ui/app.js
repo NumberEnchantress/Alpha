@@ -543,7 +543,11 @@
     }
     Alpha.settings.init({ onChange: function () { refresh(); }, reload: function () { loadData(); runSearch(); } });
     runSearch();
-    q.focus();
+    // Ready to type, except on a touch screen, where the focus would bring the keyboard up over
+    // the page before anything is tapped; there the box's autofocus is let go too. (Keys from a
+    // scanner still land in the box: onGlobalKey.)
+    if (!touch()) q.focus();
+    else if (document.activeElement === q) q.blur();
     Alpha.readyAt = window.performance ? performance.now() : 0; // read by the speed test
     (window.requestIdleCallback || setTimeout)(warmUp);
   }
