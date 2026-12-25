@@ -226,6 +226,19 @@
       return out;
     }
 
+    // Does the 11-digit n11 fit the typed groups gs, the first of them being NDC group `from` (0 labeler,
+    // 1 product)? Groups before the last must equal the field once zero-padded; the last may also be its start.
+    function groupsMatch(n11, gs, from) {
+      var W = [5, 4, 2], AT = [0, 5, 9];
+      for (var k = 0; k < gs.length; k++) {
+        var w = W[from + k], g = gs[k];
+        if (!w || g.length > w) return false;
+        var field = n11.substr(AT[from + k], w), whole = field === (Array(w - g.length + 1).join('0') + g);
+        if (!whole && !(k === gs.length - 1 && field.indexOf(g) === 0)) return false;
+      }
+      return true;
+    }
+
     function ndcSearch(q) {
       var d = ndc.digits(q), out = [], seen = Object.create(null);
       function add(p, tier) { if (p && !seen[p.ndc]) { seen[p.ndc] = 1; out.push({ product: p, tier: tier, o: order[p.ndc] }); } }
@@ -241,6 +254,16 @@
       if (!n11 && /[\s\-]/.test(q.trim()) && d.length >= 10) return { results: out, complete: null, badShape: true };
       if (n11 || ten || d.length >= 10) {
         return { results: out, complete: n11 ? ndc.format(n11) : ndc.fromUpc(d) ? 'barcode ' + d : d };
+      }
+      // Partial NDC typed in groups ("99999-123"): a group that has one after it is whole, so the leading
+      // zeros a label drops come back (99999-123-56 is 99999-0123-56); the last group may still be being
+      // typed. Read from the labeler (tier 1) or from the product group (tier 2), like the digit match below.
+      var gs = q.trim().replace(/[\u2010-\u2015\u2212]/g, '-').split(/[\s\-]+/).filter(Boolean);
+      if (gs.length >= 2 && gs.length <= 3 && gs.every(function (g) { return /^\d+$/.test(g); })) {
+        for (var j = 0; j < products.length; j++) {
+          if (groupsMatch(products[j].ndc, gs, 0)) add(products[j], 1);
+          else if (groupsMatch(products[j].ndc, gs, 1)) add(products[j], 2);
+        }
       }
       // Partial NDC: digits found anywhere in the 11-digit form.
       for (var i = 0; i < products.length; i++) {
