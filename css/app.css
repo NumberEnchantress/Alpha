@@ -426,6 +426,8 @@ button.chip:hover { border-color: var(--sel-line); }
 .elev-shelf summary { cursor: pointer; color: var(--muted); }
 .elev-shelf ol { margin: .2rem 0 0; padding-left: 1.4rem; }
 .elev-shelf li.mine { font-weight: 800; background: var(--hi); }
+.elev-shelf li.mine .es-meta { color: inherit; } /* readable on the highlight in both themes */
+.elev-shelf li.mine::marker { color: var(--ink); } /* the number sits outside the highlight */
 .elev-shelf .es-name { font-weight: 700; }
 .elev-shelf .es-meta { color: var(--muted); }
 /* hatching for estimated places (map and shelf view) */

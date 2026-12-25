@@ -316,7 +316,7 @@
       (s ? '<button type="button" class="btn" id="imp-stop">Stop using imported data</button> ' +
         '<button type="button" class="btn" id="imp-dl">Download as data file</button>' : '') + '</div>' +
       '<p class="small muted">Columns are matched by name: NDC, drug (or description), strength, form, manufacturer, location, unit, shelf, pack size, NIOSH, safety cap, 20/40/60 dram, robot, preferred, rank, notes. ' +
-      'The downloaded store.js goes in data/local/ and must stay private.</p>' +
+      'Imported data stays in this browser. The download (store.js) is a copy for your own use; nothing is uploaded.</p>' +
       '<p id="imp-status" class="small" role="status"></p></div>' + reportHtml(lastReport);
     el.querySelector('#imp-go').addEventListener('click', function () { doImport(el); });
     var st = el.querySelector('#imp-stop');
