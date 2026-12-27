@@ -48,40 +48,41 @@
 
     var ndcs = {}, ranks = {};
     (ds.products || []).forEach(function (p, i) {
-      var where = 'products[' + i + '] (' + (p.ndc || '?') + ' ' + (p.drug || '?') + ')';
-      if (!/^\d{11}$/.test(p.ndc || '')) errors.push(where + ': NDC must be 11 digits');
+      // (made only for a problem: building it for every product was most of the check's time)
+      var where = function () { return 'products[' + i + '] (' + (p.ndc || '?') + ' ' + (p.drug || '?') + ')'; };
+      if (!/^\d{11}$/.test(p.ndc || '')) errors.push(where() + ': NDC must be 11 digits');
       else {
-        if (ndcs[p.ndc]) errors.push(where + ': duplicate NDC (also products[' + ndcs[p.ndc] + '])');
+        if (ndcs[p.ndc]) errors.push(where() + ': duplicate NDC (also products[' + ndcs[p.ndc] + '])');
         else ndcs[p.ndc] = String(i);
         // (meta.publicNdcs: the simulated store, whose NDCs are copied from the public FDA directory, version-48)
-        if (ds.meta && ds.meta.sample && !ds.meta.publicNdcs && !A.ndc.isFakeLabeler(p.ndc)) errors.push(where + ': sample NDCs must use labeler 99999');
+        if (ds.meta && ds.meta.sample && !ds.meta.publicNdcs && !A.ndc.isFakeLabeler(p.ndc)) errors.push(where() + ': sample NDCs must use labeler 99999');
       }
 
       if (p.location != null) {
         var loc = byCode[p.location];
-        if (!loc) errors.push(where + ': location "' + p.location + '" is not in the layout');
+        if (!loc) errors.push(where() + ': location "' + p.location + '" is not in the layout');
         else {
           var unit = null;
           if (p.unit != null) {
             unit = loc.units.filter(function (u) { return u.id === p.unit; })[0];
-            if (!unit) errors.push(where + ': unit "' + p.unit + '" is not part of location ' + p.location);
+            if (!unit) errors.push(where() + ': unit "' + p.unit + '" is not part of location ' + p.location);
           } else if (loc.units.length === 1) unit = loc.units[0];
-          else if (p.shelf != null) errors.push(where + ': shelf given but no unit, and location ' + p.location + ' has several units');
-          if (p.shelf != null && !(typeof p.shelf === 'number' && p.shelf % 1 === 0)) errors.push(where + ': shelf must be a whole number');
+          else if (p.shelf != null) errors.push(where() + ': shelf given but no unit, and location ' + p.location + ' has several units');
+          if (p.shelf != null && !(typeof p.shelf === 'number' && p.shelf % 1 === 0)) errors.push(where() + ': shelf must be a whole number');
           else if (unit && p.shelf != null && (p.shelf < 1 || p.shelf > unit.shelves)) {
-            errors.push(where + ': shelf ' + p.shelf + ' does not fit unit ' + unit.id + ' (' + unit.shelves + ' shelves)');
+            errors.push(where() + ': shelf ' + p.shelf + ' does not fit unit ' + unit.id + ' (' + unit.shelves + ' shelves)');
           }
           if (unit && unit.range && !A.locate.inRange(p.drug, unit.range)) {
-            warnings.push(where + ': drug is outside unit ' + unit.id + ' range ' + unit.range.from + '-' + unit.range.to);
+            warnings.push(where() + ': drug is outside unit ' + unit.id + ' range ' + unit.range.from + '-' + unit.range.to);
           }
-          if (p.robot === true && loc.kind !== 'robot') warnings.push(where + ': marked robot but location ' + p.location + ' is not the robot');
+          if (p.robot === true && loc.kind !== 'robot') warnings.push(where() + ': marked robot but location ' + p.location + ' is not the robot');
         }
       } else if (p.unit != null || p.shelf != null) {
-        errors.push(where + ': unit or shelf given without a location');
+        errors.push(where() + ': unit or shelf given without a location');
       }
       if (p.rank != null) {
         var key = [p.drug, p.strength, p.form, p.brand || ''].join('|').toLowerCase(); // brand: one pack is not another (version-47)
-        if (ranks[key] && ranks[key][p.rank]) warnings.push(where + ': rank ' + p.rank + ' used twice for ' + key);
+        if (ranks[key] && ranks[key][p.rank]) warnings.push(where() + ': rank ' + p.rank + ' used twice for ' + key);
         (ranks[key] = ranks[key] || {})[p.rank] = 1;
       }
     });

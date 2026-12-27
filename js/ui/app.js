@@ -27,6 +27,7 @@
     S.issues = Alpha.check.checkDataset(S.ds);
     compileRules();
     S.index = Alpha.search.createIndex(S.ds.products || [], { layout: S.ds.layout });
+    warmIndex(S.index);
     resetStages();
     $('dataset-name').textContent = S.ds.meta.name;
     var banner = $('sample-banner');
@@ -40,6 +41,23 @@
     Alpha.info.renderBaskets($('baskets'), Alpha.settings.scheme(S.ds), Alpha.settings.schemeProblem(S.ds));
     if (S.issues.errors.length && window.console) console.warn('Alpha data problems:', S.issues.errors);
     return true;
+  }
+
+  // The word index is built after the page is drawn, a few milliseconds at a time, so a big list
+  // does not hold up the start (a word search typed before it is done finishes it at once).
+  // A word search typed before then waits, with a note, and runs when it is ready (2026-12-26).
+  function warmIndex(ix) {
+    if (!ix.warm) return;
+    var step = function () {
+      if (S.index !== ix) return;
+      var done = ix.warm(S.waitWords ? 40 : 12); // in bigger steps while someone waits
+      if (!done) { if (S.waitWords) waitNote(); setTimeout(step, 0); return; }
+      if (S.waitWords) { var w = S.waitWords; S.waitWords = false; if ($('q').value === w && S.stage === 'name') runSearch(); }
+    };
+    setTimeout(function () { requestAnimationFrame(function () { setTimeout(step, 0); }); }, 0);
+  }
+  function waitNote() {
+    $('status').textContent = S.hintText = 'Getting the list ready for word search: ' + Math.floor(100 * S.index.progress()) + '%. Your search will show when it is done. NDCs and barcodes work now.';
   }
 
   // Rules from the data file plus any added in Settings.
@@ -88,6 +106,15 @@
 
   // `keep`: the option to make active (going back to a stage chosen before).
   function nameStage(q, keep) {
+    S.waitWords = false;
+    if (S.index.needsWords && S.index.needsWords(q) && !S.index.wordsReady()) {
+      // A big list is still being made ready for word search (warmIndex): wait for it, rather than freeze the page.
+      S.waitWords = q; S.list = 'products'; S.results = []; S.ambiguous = false; S.active = -1;
+      renderResults({ mode: 'empty', kind: 'products', results: [], total: 0 }, q);
+      choose(null);
+      waitNote();
+      return;
+    }
     var r = S.index.query(q, MAX_SHOWN);
     S.list = r.kind === 'names' ? 'names' : 'products';
     S.results = r.kind === 'names' ? r.options : r.results;
@@ -449,7 +476,7 @@
     var L = S.ds.layout.locations.filter(function (l) { return l.code === code; })[0];
     if (!L) return;
     var U = L.units.filter(function (u) { return u.id === unitId; })[0] || L.units[0];
-    S.product = null; S.active = -1; updateActive(false);
+    S.waitWords = false; S.product = null; S.active = -1; updateActive(false);
     var loc = { location: L, unit: U, unitStatus: 'known', shelf: null, shelfStatus: U.shelves ? 'unknown' : 'none', browse: true, code: code };
     Alpha.map.show(loc);
     Alpha.elevation.render($('elev'), loc, null);

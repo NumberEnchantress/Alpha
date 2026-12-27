@@ -30,10 +30,20 @@
     return alphaKey(t + 'zzzzzzzzzz'.slice(0, Math.max(0, DEPTH - t.length)));
   }
 
+  // A range's two keys, worked out once per range (the data check tests every product, 2026-12-26).
+  var rangeKeys = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function keysOf(range) {
+    var c = rangeKeys && rangeKeys.get(range);
+    if (!c || c.from !== range.from || c.to !== range.to) {
+      c = { from: range.from, to: range.to, lo: alphaKey(range.from), hi: alphaKeyEnd(range.to) };
+      if (rangeKeys) rangeKeys.set(range, c);
+    }
+    return c;
+  }
   function inRange(name, range) {
     if (!range || range.from == null || range.to == null) return false;
-    var k = alphaKey(name);
-    return k >= alphaKey(range.from) && k <= alphaKeyEnd(range.to);
+    var k = alphaKey(name), c = keysOf(range);
+    return k >= c.lo && k <= c.hi;
   }
 
   function estimateShelf(name, unit) {

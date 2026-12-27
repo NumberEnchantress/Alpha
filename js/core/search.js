@@ -22,8 +22,11 @@
 
   // Numbers (with decimals) and words are separate tokens: "40mg" -> 40, mg.
   var TOKEN = /\d+(?:\.\d+)?|[a-z]+/g;
+  var NEEDS_FIX = /\.\d|[µμ]|ug/; // only text with these needs the replacements below (most does not)
   function tokenize(s) {
-    return String(s || '').toLowerCase()
+    var t = String(s || '').toLowerCase();
+    if (!NEEDS_FIX.test(t)) return t.match(TOKEN) || [];
+    return t
       .replace(/(^|[^\d])\.(\d)/g, function (m, a, b) { return a + '0.' + b; }) // ".5" means 0.5
       // Micrograms: "µg" (micro sign or Greek mu) and "ug" are all "mcg".
       .replace(/[µμ]/g, 'mc').replace(/(^|[^a-z])ug(?![a-z])/g, '$1mcg')
@@ -106,36 +109,48 @@
     var layout = opts && opts.layout, kindOf = Object.create(null);
     ((layout && layout.locations) || []).forEach(function (l) { if (l && l.code != null) kindOf[String(l.code).toUpperCase()] = l.kind || ''; });
 
-    var byNdc = Object.create(null), byTen = Object.create(null), M = Object.create(null);
-    products.forEach(function (p) {
-      byNdc[p.ndc] = p;
+    // byNdc is made at once (cheap). The rest (sort keys, order, typo words, ten-digit forms, the
+    // word index) is made on first need, or ahead of time in small steps by warm() (2026-12-26:
+    // with a 50,000-row import it was most of a cold start), so the page can open first.
+    var byNdc = Object.create(null);
+    for (var bi = 0; bi < products.length; bi++) byNdc[products[bi].ndc] = products[bi];
+    var byTen = Object.create(null), M = Object.create(null), vocab = Object.create(null), order = null, nameWords = null;
+    var prepAt = 0; // products done in the first pass (keys, ten-digit forms, typo words)
+    function prepOne(p) {
       ndc.tenDigitForms(p.ndc).forEach(function (t) { (byTen[t] = byTen[t] || []).push(p); });
       var kind = p.location != null ? kindOf[String(p.location).toUpperCase()] || '' : '';
-      var name = nameOf(p);
+      var name = nameOf(p), dt = tokenize(p.drug), bt = tokenize(p.brand), at = tokenize((p.aka || []).join(' '));
       M[p.ndc] = {
         name: name, key: name.toLowerCase(), sort: sortName(name),
         form: formKey(p.form), dose: doseKey(p.strength),
         // NDCs: fast movers first, then by the optional `useRank` (lowest first; not in the built-in data),
         // then the robot, then by maker name.
-        ndcKey: [kind === 'fm' ? 0 : 1, p.useRank != null ? p.useRank : Infinity, kind === 'robot' || p.robot === true ? 0 : 1, String(p.manufacturer || '￿').toLowerCase(), p.ndc],
-        first: tokenize(p.drug)[0] || '', btoks: tokenize(p.brand), akas: tokenize((p.aka || []).join(' '))
+        ndcKey: [kind === 'fm' ? 0 : 1, p.useRank != null ? p.useRank : Infinity, kind === 'robot' || p.robot === true ? 0 : 1, String(p.manufacturer || '\uffff').toLowerCase(), p.ndc],
+        first: dt[0] || '', btoks: bt, akas: at
       };
-    });
-    // One order number per product: name (A-Z), form, strength, then the NDC order.
-    var order = Object.create(null);
-    products.slice().sort(function (a, b) {
-      var x = M[a.ndc], y = M[b.ndc];
-      return (x.sort < y.sort ? -1 : x.sort > y.sort ? 1 : 0) || cmpKeys(x.form, y.form) || cmpKeys(x.dose, y.dose) || cmpKeys(x.ndcKey, y.ndcKey);
-    }).forEach(function (p, i) { order[p.ndc] = i; });
+      // The words of names (drug, brand, other names), for typos MiniSearch does not reach.
+      dt.concat(bt, at).forEach(function (t) { if (/^[a-z]{3,}$/.test(t)) vocab[t] = 1; });
+    }
+    // Does up to n more products of the first pass (all without n); then the order. True when done.
+    function prepMore(n) {
+      if (order) return true;
+      var end = n == null ? products.length : Math.min(products.length, prepAt + n);
+      for (; prepAt < end; prepAt++) prepOne(products[prepAt]);
+      if (prepAt < products.length) return false;
+      // One order number per product: name (A-Z), form, strength, then the NDC order.
+      var o = Object.create(null);
+      products.slice().sort(function (a, b) {
+        var x = M[a.ndc], y = M[b.ndc];
+        return (x.sort < y.sort ? -1 : x.sort > y.sort ? 1 : 0) || cmpKeys(x.form, y.form) || cmpKeys(x.dose, y.dose) || cmpKeys(x.ndcKey, y.ndcKey);
+      }).forEach(function (p, i) { o[p.ndc] = i; });
+      nameWords = Object.keys(vocab);
+      order = o;
+      return true;
+    }
+    function prep() { if (!order) prepMore(); }
 
-    // The words of names (drug, brand, other names), for typos MiniSearch does not reach.
-    var vocab = Object.create(null);
-    products.forEach(function (p) {
-      tokenize(p.drug + ' ' + (p.brand || '') + ' ' + (p.aka || []).join(' ')).forEach(function (t) { if (/^[a-z]{3,}$/.test(t)) vocab[t] = 1; });
-    });
-    var nameWords = Object.keys(vocab);
-
-    var ms = new MiniSearch({
+    var ms = null, built = 0;
+    var msOptions = {
       idField: 'ndc',
       fields: ['drug', 'brand', 'aka', 'strength', 'form', 'manufacturer', 'schedule', 'flags'],
       tokenize: tokenize,
@@ -149,13 +164,31 @@
         combineWith: 'AND',
         boost: { drug: 3, brand: 3, aka: 2, strength: 2, form: 1, manufacturer: 0.5, schedule: 1, flags: 1 }
       }
-    });
-    ms.addAll(products.map(function (p) {
+    };
+    function doc(p) {
       // the schedule as a word to search by (version-51): "ctwo" ... "cfive" (no word is the start of
       // another, as "cii" is of "ciii"), "controlled" for all four, "otc", "rx"
       var sch = p.schedule ? (SCHED_WORD[p.schedule] || p.schedule.toLowerCase()) + (/^C/.test(p.schedule) ? ' controlled' : '') : '';
-      return { ndc: p.ndc, drug: p.drug, brand: p.brand || '', aka: (p.aka || []).join(' '), schedule: sch, flags: p.niosh === true ? 'hazardous niosh' : '', strength: p.strength || '', form: p.form || '', manufacturer: p.manufacturer || '' };
-    }));
+      // An empty field is left out (undefined), so MiniSearch skips it: it has no words anyway, and the
+      // order of results never uses MiniSearch's score (byQuality).
+      var aka = (p.aka || []).join(' ');
+      return { ndc: p.ndc, drug: p.drug, brand: p.brand || undefined, aka: aka || undefined, schedule: sch || undefined, flags: p.niosh === true ? 'hazardous niosh' : undefined, strength: p.strength || undefined, form: p.form || undefined, manufacturer: p.manufacturer || undefined };
+    }
+    // Adds up to n more products to the word index (all of them without n); true when it is complete.
+    function addMore(n) {
+      if (!ms) ms = new MiniSearch(msOptions);
+      var end = n == null ? products.length : Math.min(products.length, built + n);
+      for (; built < end; built++) ms.add(doc(products[built]));
+      return built >= products.length;
+    }
+    function wordIndex() { addMore(); return ms; }
+    // Builds what search needs for about `budget` milliseconds at most; true when all is built.
+    function warm(budget) {
+      var t0 = Date.now(), most = budget == null ? 8 : budget;
+      while (!prepMore(200)) if (Date.now() - t0 >= most) return false;
+      while (!addMore(100)) if (Date.now() - t0 >= most) return false;
+      return true;
+    }
 
     // When nothing matches: each word of 3+ letters stands for the name words most like it.
     function similarSearch(qterms) {
@@ -174,13 +207,13 @@
         near.sort(function (a, b) { return a.d - b.d || (a.w < b.w ? -1 : 1); });
         return { combineWith: 'OR', prefix: false, fuzzy: false, queries: near.slice(0, 12).map(function (x) { return x.w; }) };
       });
-      return any ? ms.search({ combineWith: 'AND', queries: queries }) : [];
+      return any ? wordIndex().search({ combineWith: 'AND', queries: queries }) : [];
     }
 
     function textSearch(q) {
       var qterms = tokenize(q);
       if (!qterms.length) return [];
-      var hits = ms.search(qterms.join(' '));
+      var hits = wordIndex().search(qterms.join(' '));
       if (!hits.length) hits = similarSearch(qterms);
       var out = [];
       var words = qterms.filter(function (t) { return /^[a-z]/.test(t); });
@@ -345,7 +378,16 @@
       return pool.slice().sort(function (a, b) { return cmpKeys(M[a.ndc].ndcKey, M[b.ndc].ndcKey); });
     }
 
-    return { search: search, query: query, forms: forms, doses: doses, ndcs: ndcs, byNdc: byNdc };
+    function ready(f) { return function () { prep(); return f.apply(null, arguments); }; }
+    // An empty box (as at the start) needs nothing built.
+    function readyText(f) { return function (text) { if (!order && !clean(text)) return { mode: 'empty', kind: 'products', results: [], total: 0 }; prep(); return f.apply(null, arguments); }; }
+    // For a page that would rather wait than freeze: does this text need the word index, is it built,
+    // and how far along is it (0 to 1)?
+    function needsWords(text) { var q = clean(text); return !!q && !isNdcQuery(q); }
+    function wordsReady() { return !!order && !!ms && built >= products.length; }
+    function progress() { var n = products.length || 1; return Math.min(1, (prepAt + built) / (2 * n)); }
+    return { needsWords: needsWords, wordsReady: wordsReady, progress: progress,
+      search: readyText(search), query: readyText(query), forms: ready(forms), doses: ready(doses), ndcs: ready(ndcs), byNdc: byNdc, warm: warm };
   }
 
   // Narrowing a later stage by typing: every word typed starts a word of the
