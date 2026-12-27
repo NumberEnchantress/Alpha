@@ -1,5 +1,5 @@
 /* Camera screen: one dialog with modes. Count and Scan work; Identify is coming (PLAN-scan.md,
-   PLAN-camera.md). Scan reads the bottle's barcode with the browser's own BarcodeDetector when it
+   PLAN-camera.md). Scan reads the bottle's barcode (UPC-A, GS1-128 or GS1 DataMatrix) with the browser's own BarcodeDetector when it
    passes a self-test, and with js/core/upc.js otherwise; only drug-package codes (a US drug UPC, or a
    GS1 DataMatrix's GTIN holding one) are kept, anything else is dropped unread. Frames live in memory only, one at a time: nothing is saved, logged or sent, and the
    camera stops when the screen closes. The count is an aid ("counted N, check it"); it never feeds a
@@ -128,7 +128,7 @@
     if (native !== null || testing || !('BarcodeDetector' in window)) return;
     testedAt = Date.now();
     testing = Promise.resolve().then(function () { return BarcodeDetector.getSupportedFormats(); }).then(function (have) {
-      var want = ['data_matrix', 'upc_a', 'ean_13'].filter(function (f) { return have.indexOf(f) >= 0; });
+      var want = ['data_matrix', 'upc_a', 'ean_13', 'code_128'].filter(function (f) { return have.indexOf(f) >= 0; });
       if (want.indexOf('upc_a') < 0 && want.indexOf('ean_13') < 0) return false;
       var det = new BarcodeDetector({ formats: want }), code = Alpha.ndc.upcFor('9999900101');
       var bits = Alpha.upc.upcModules(code), c = document.createElement('canvas'), m = 3;
@@ -146,10 +146,10 @@
     var raw = String(b.rawValue || ''), u = null;
     if (b.format === 'upc_a' && /^\d{12}$/.test(raw)) u = raw;
     else if (b.format === 'ean_13' && /^0\d{12}$/.test(raw)) u = raw.slice(1);
-    else if (b.format === 'data_matrix') {
-      // GS1: an optional symbology mark and FNC1, then (01) and the GTIN-14. Only the GTIN is read;
-      // lot and expiry after it are not looked at.
-      var s = raw.replace(/^\]d2/, '').replace(/^\x1d/, ''), g = /^01(\d{14})/.exec(s) || /^\(01\)(\d{14})/.exec(s);
+    else if (b.format === 'data_matrix' || b.format === 'code_128') {
+      // GS1 (a DataMatrix, or GS1-128): an optional symbology mark and FNC1, then (01) and the
+      // GTIN-14. Only the GTIN is read; lot and expiry after it are not looked at.
+      var s = raw.replace(/^\](d2|C1)/, '').replace(/^\x1d/, ''), g = /^01(\d{14})/.exec(s) || /^\(01\)(\d{14})/.exec(s);
       if (g && g[1].slice(0, 2) === '00') u = g[1].slice(2);
     }
     return u && Alpha.ndc.fromUpc(u) ? u : null;
