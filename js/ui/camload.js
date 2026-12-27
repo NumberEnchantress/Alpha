@@ -1,4 +1,4 @@
-/* Camera button: loads the camera code (js/core/pillcount.js, js/ui/camera.js) only when first opened.
+/* Camera button: loads the camera code (js/core/pillcount.js, js/core/upc.js, js/ui/camera.js) only when first opened.
    Those files are not inlined in the single-file build (size budget); the camera needs the served
    page anyway (https or localhost). */
 (function (Alpha) {
@@ -12,7 +12,7 @@
   }
   btn.addEventListener('click', function () {
     if (Alpha.camera) return Alpha.camera.open();
-    loading = loading || load('js/core/pillcount.js').then(function () { return load('js/ui/camera.js'); });
+    loading = loading || Promise.all([load('js/core/pillcount.js'), load('js/core/upc.js')]).then(function () { return load('js/ui/camera.js'); });
     loading.then(function () { Alpha.camera.open(); }, function () {
       loading = null;
       var d = document.getElementById('camera');
