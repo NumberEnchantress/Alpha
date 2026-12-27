@@ -143,6 +143,8 @@
         '<dt>Preferred</dt><dd>' + yesNo(p.preferred) + '</dd>' +
         '<dt>Maker</dt><dd class="span">' + show(p.manufacturer) + '</dd>' +
         (p.aka && p.aka.length ? '<dt>Also known as</dt><dd class="span">' + esc(p.aka.join(', ')) + '</dd>' : '') +
+        // (the brands of this generic, from the FDA's list: what a prescription may say instead)
+        (function () { var b = Alpha.brandsOf ? Alpha.brandsOf(p) : []; return b.length ? '<dt>Brand names</dt><dd class="span" data-testid="brand-names">' + esc(b.join(', ')) + '</dd>' : ''; })() +
         '<dt>Vial fits</dt><dd class="span">' + vials(p.vialCapacity) + '</dd>' +
       '</dl>' +
       (ui.known(p.notes) ? '<div class="notes">' + esc(p.notes) + '</div>' : '');

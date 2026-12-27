@@ -21,12 +21,16 @@
     return imported || sets.real || (askSample ? sets.sample : null) || sets.sim || sets.sample || null;
   }
 
+  // The brands a generic goes by (data/brands.js), so "zoloft 50" finds sertraline 50 mg.
+  function brandsOf(p) { return Alpha.brands && window.ALPHA_BRANDS ? Alpha.brands.namesFor(p, window.ALPHA_BRANDS) : []; }
+  Alpha.brandsOf = brandsOf;
+
   function loadData() {
     S.ds = chooseDataset();
     if (!S.ds) { $('status').textContent = 'No data found. Check that app/data/sample/pharmacy.js exists.'; return false; }
     S.issues = Alpha.check.checkDataset(S.ds);
     compileRules();
-    S.index = Alpha.search.createIndex(S.ds.products || [], { layout: S.ds.layout });
+    S.index = Alpha.search.createIndex(S.ds.products || [], { layout: S.ds.layout, names: brandsOf });
     warmIndex(S.index);
     resetStages();
     $('dataset-name').textContent = S.ds.meta.name;
@@ -229,6 +233,8 @@
     for (var i = 0; i < S.results.length; i++) {
       var o = S.results[i], p = o.product;
       var typo = o.typo ? ' <span class="r-typo">different spelling: check the name</span>' : '';
+      // found by a brand name: the generic, and the brand it was found by
+      if (!o.typo && o.via) typo = ' <span class="r-via">for ' + esc(o.via) + '</span>';
       if (S.list === 'products') {
         var cls = 'result' + (i < 3 ? ' top3' : '') + (i === 3 ? ' after-top3' : '');
         html += '<li id="r' + i + '" class="' + cls + '" role="option" aria-selected="' + (i === S.active) + '" data-i="' + i + '">' +
@@ -269,6 +275,17 @@
     if (touch()) fitList();
   }
 
+  // A brand searched for whose generic is not on this list: say what it is, rather than only
+  // listing drugs spelled like it ("eliquis": apixaban).
+  function notStocked(q) {
+    var g = Alpha.brands && window.ALPHA_BRANDS ? Alpha.brands.genericOf(q, window.ALPHA_BRANDS) : null;
+    if (!g) return '';
+    // (its generic may still be here, under a form the brand does not match, or of unknown form)
+    var B = Alpha.brands, want = B.bare(g.generic), cache = S.ds.__stocked || (S.ds.__stocked = {});
+    if (!(want in cache)) cache[want] = (S.ds.products || []).some(function (p) { return B.bare(p.drug) === want; });
+    return g.brand + ' is a brand of ' + g.generic + (cache[want] ? ': search for ' + g.generic.split(' ')[0] + '. ' : ', which is not on this list. ');
+  }
+
   // The line under the search box: what is listed and how to choose (keys, or taps on a touch screen).
   function hintFor(r, q) {
     var st = '', R = S.results, tap = touch(), bk = tap ? ' ⌫ in an empty box goes back.' : ' Shift+Tab or Backspace goes back.';
@@ -281,9 +298,9 @@
     else if (!r.total) {
       st = r.badCheck ? 'Barcode ' + q.trim() + ' fails its check digit: scan it again or type the NDC.'
         : r.badShape ? '“' + q.trim() + '” is not an NDC shape. Use 5-4-2, 4-4-2, 5-3-2 or 5-4-1, or the digits alone.'
-        : r.complete ? 'No product with NDC ' + r.complete + ' in this pharmacy.' : 'No matches for “' + q.trim() + '”.';
+        : r.complete ? 'No product with NDC ' + r.complete + ' in this pharmacy.' : notStocked(q) || 'No matches for “' + q.trim() + '”.';
     } else if (R[0] && R[0].typo) {
-      st = 'No exact match for “' + q.trim() + '”. ' + (r.total === 1 ? 'A drug with a similar spelling is' : r.total + (S.list === 'names' ? ' drugs' : ' products') + ' with similar spellings are') +
+      st = notStocked(q) + 'No exact match for “' + q.trim() + '”. ' + (r.total === 1 ? 'A drug with a similar spelling is' : r.total + (S.list === 'names' ? ' drugs' : ' products') + ' with similar spellings are') +
         ' listed, most similar first: it may be a different drug. Check the name, then ' + (tap ? 'tap to choose.' : 'choose with ↓ or a click.');
     } else if (S.ambiguous) {
       var names = []; R.forEach(function (x) { var d = x.drug || x.product.drug; if (names.indexOf(d) < 0) names.push(d); });

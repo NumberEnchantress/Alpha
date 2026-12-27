@@ -105,8 +105,17 @@
   var SCHED_WORD = { CII: 'ctwo', CIII: 'cthree', CIV: 'cfour', CV: 'cfive', OTC: 'otc', Rx: 'rx' };
 
   // opts.layout (optional): the store layout, so NDCs at fast-mover (FM) and robot locations sort first.
+  // opts.names (optional): p -> more names p goes by (the brands of a generic, js/core/brands.js),
+  // searched like its other names (aka).
   function createIndex(products, opts) {
-    var layout = opts && opts.layout, kindOf = Object.create(null);
+    var layout = opts && opts.layout, kindOf = Object.create(null), more = opts && opts.names;
+    var akaMemo = Object.create(null); // (asked twice per product: the first pass and the word index)
+    function akaOf(p) {
+      if (!more) return p.aka || [];
+      if (p.ndc in akaMemo) return akaMemo[p.ndc];
+      var a = p.aka || [], m = more(p);
+      return (akaMemo[p.ndc] = m && m.length ? a.concat(m) : a);
+    }
     ((layout && layout.locations) || []).forEach(function (l) { if (l && l.code != null) kindOf[String(l.code).toUpperCase()] = l.kind || ''; });
 
     // byNdc is made at once (cheap). The rest (sort keys, order, typo words, ten-digit forms, the
@@ -119,14 +128,14 @@
     function prepOne(p) {
       ndc.tenDigitForms(p.ndc).forEach(function (t) { (byTen[t] = byTen[t] || []).push(p); });
       var kind = p.location != null ? kindOf[String(p.location).toUpperCase()] || '' : '';
-      var name = nameOf(p), dt = tokenize(p.drug), bt = tokenize(p.brand), at = tokenize((p.aka || []).join(' '));
+      var name = nameOf(p), dt = tokenize(p.drug), bt = tokenize(p.brand), names = akaOf(p), at = tokenize(names.join(' '));
       M[p.ndc] = {
         name: name, key: name.toLowerCase(), sort: sortName(name),
         form: formKey(p.form), dose: doseKey(p.strength),
         // NDCs: fast movers first, then by the optional `useRank` (lowest first; not in the built-in data),
         // then the robot, then by maker name.
         ndcKey: [kind === 'fm' ? 0 : 1, p.useRank != null ? p.useRank : Infinity, kind === 'robot' || p.robot === true ? 0 : 1, String(p.manufacturer || '\uffff').toLowerCase(), p.ndc],
-        first: dt[0] || '', btoks: bt, akas: at
+        first: dt[0] || '', btoks: bt, akas: at, akaNames: names
       };
       // The words of names (drug, brand, other names), for typos MiniSearch does not reach.
       dt.concat(bt, at).forEach(function (t) { if (/^[a-z]{3,}$/.test(t)) vocab[t] = 1; });
@@ -171,7 +180,7 @@
       var sch = p.schedule ? (SCHED_WORD[p.schedule] || p.schedule.toLowerCase()) + (/^C/.test(p.schedule) ? ' controlled' : '') : '';
       // An empty field is left out (undefined), so MiniSearch skips it: it has no words anyway, and the
       // order of results never uses MiniSearch's score (byQuality).
-      var aka = (p.aka || []).join(' ');
+      var aka = akaOf(p).join(' ');
       return { ndc: p.ndc, drug: p.drug, brand: p.brand || undefined, aka: aka || undefined, schedule: sch || undefined, flags: p.niosh === true ? 'hazardous niosh' : undefined, strength: p.strength || undefined, form: p.form || undefined, manufacturer: p.manufacturer || undefined };
     }
     // Adds up to n more products to the word index (all of them without n); true when it is complete.
@@ -254,7 +263,16 @@
             return closeness(w, m.first) <= lim || (btoks.length > 0 && closeness(w, btoks[0]) <= lim);
           }) ? 0 : 1;
         }
-        out.push({ product: p, tier: tier, lead: lead, o: order[p.ndc], typo: typo });
+        // via: the other name (a brand of this generic) the words found it by, so the list can say
+        // why sertraline is there for "zoloft" (2026-12-26)
+        var via;
+        if (!typo && lead === 0.25) {
+          for (j = 0; j < m.akaNames.length && !via; j++) {
+            var nt = tokenize(m.akaNames[j]);
+            if (words.some(function (w) { return nt.some(function (t) { return t.indexOf(w) === 0; }); })) via = m.akaNames[j];
+          }
+        }
+        out.push({ product: p, tier: tier, lead: lead, o: order[p.ndc], typo: typo, via: via });
       }
       return out;
     }
@@ -347,7 +365,9 @@
         g.products.push(h.product);
         if (!h.typo && g.typo) { g.typo = false; g.tier = Infinity; g.lead = 1; }
         if (h.typo === g.typo) { g.tier = Math.min(g.tier, h.tier); g.lead = Math.min(g.lead, h.lead); }
+        if (!g.typo && g.lead === 0.25 && h.via && !g.via) g.via = h.via;
       }
+      list.forEach(function (g) { if (g.lead !== 0.25) delete g.via; });
       list.sort(function (a, b) {
         return ((a.typo ? 1 : 0) - (b.typo ? 1 : 0)) || (a.typo ? a.tier - b.tier : 0) || (a.lead - b.lead) || (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0);
       });
