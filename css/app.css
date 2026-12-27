@@ -144,6 +144,7 @@ button.chip:hover { border-color: var(--sel-line); }
 .r-name { font-size: 1.05rem; }
 .r-meta { font-size: .88rem; color: var(--muted); }
 .r-meta .ndc { font-family: var(--mono); color: var(--ink); }
+.r-rel { font-weight: 800; color: var(--ink); }
 .r-via { font-size: .85rem; font-weight: 700; color: var(--info-line); background: var(--info-bg); border: 1px solid var(--info-line); border-radius: 4px; padding: 0 .3rem; white-space: nowrap; }
 .r-typo { font-size: .85rem; font-weight: 700; background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--alert-ink); padding: 0 .3rem; white-space: normal; }
 
@@ -374,6 +375,11 @@ button.chip:hover { border-color: var(--sel-line); }
 .rule-form label { min-width: 0; max-width: 100%; }
 .rule-form input[type=text], .rule-form select { max-width: 100%; box-sizing: border-box; }
 .issue-list { max-height: 12rem; overflow: auto; }
+.imp-preview { margin: .8rem 0; padding: .6rem .8rem; border: 2px solid var(--sel-line); border-radius: 8px; background: var(--sel-bg); }
+.imp-preview h3 { margin: 0 0 .3rem; }
+.pv-list { margin: .3rem 0 .5rem; padding-left: 1.2rem; max-height: 12rem; overflow: auto; }
+.pv-btns { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: .5rem 0 0; }
+#imp-use { font-weight: 700; }
 .issue-list .err { color: var(--danger-line); }
 .dialog-actions { text-align: right; }
 

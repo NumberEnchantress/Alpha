@@ -222,6 +222,23 @@
     // Words of a drug's name the search did not ask for, leaving out salts and "and": so a tie goes to
     // the drug asked for, "amlodipine 10" to amlodipine besylate before amlodipine and atorvastatin (2026-12-27).
     var NOT_ASKED = /^(and|with|in|of|hcl|hydrochloride|dihydrochloride|hydrobromide|besylate|besilate|maleate|mesylate|tartrate|succinate|sodium|potassium|calcium|magnesium|sulfate|acetate|citrate|fumarate|phosphate|bromide|chloride|monohydrate|dihydrate|trihydrate|anhydrous|hyclate|medoxomil|disoproxil|axetil|cilexetil|bitartrate|tromethamine|lysine|usp)$/;
+    // A release that is not the plain one, read from the product's own form and name ("tablet, extended
+    // release", "ODT", "metformin ER"). Unless the search asks for one, the plain product comes first on a
+    // tie: "metoprolol 25" lists the tablet before the extended-release tablet (2026-12-27).
+    var RELEASE = /\b(extended|delayed|sustained|controlled|modified|orally disintegrating|er|xr|xl|sr|cr|la|dr|ec|odt|24 ?hr?)\b/i;
+    function modifiedRelease(p) { return RELEASE.test(String(p.form || '') + ' ' + String(p.drug || '')) ? 1 : 0; }
+    // Release abbreviations as typed ("metoprolol er 25", "clonazepam odt 1"): the forms are written out
+    // ("tablet, extended release"), so the abbreviation alone found nothing. It becomes a filter on the
+    // product's form instead. Which form goes with which abbreviation is read from the FDA NDC directory
+    // (data/reference/fda-rx-products.json, brand names with the abbreviation): ER, XR, XL, SR, CR, LA,
+    // XT, CD 87-100% extended release; DR 29 of 33 delayed release; ODT 45 of 48 orally disintegrating.
+    // EC is left out (3 of its 5 were plain tablets). (2026-12-27)
+    var REL_ABBR = { er: 'ext', xr: 'ext', xl: 'ext', sr: 'ext', cr: 'ext', la: 'ext', xt: 'ext', cd: 'ext', dr: 'del', odt: 'odt' };
+    var REL_FORM = { ext: /extended|sustained|controlled|24 ?h/i, del: /delayed/i, odt: /orally disintegrating/i };
+    function releaseFits(p, kind, abbr) {
+      var s = String(p.form || '') + ' ' + String(p.drug || '');
+      return REL_FORM[kind].test(s) || new RegExp('\\b' + abbr + '\\b', 'i').test(s + ' ' + String(p.brand || ''));
+    }
     function extraWords(p, words) {
       var t = tokenize(p.drug || ''), n = 0;
       for (var i = 0; i < t.length; i++) {
@@ -233,12 +250,18 @@
     function textSearch(q) {
       var qterms = tokenize(q);
       if (!qterms.length) return [];
+      var askedRelease = RELEASE.test(qterms.join(' ')), relKind = null, relAbbr = null;
+      if (qterms.length > 1) {
+        var rest = qterms.filter(function (t) { if (REL_ABBR[t] && !relKind) { relKind = REL_ABBR[t]; relAbbr = t; return false; } return true; });
+        if (relKind && rest.some(function (t) { return /^[a-z]{3,}/.test(t); })) qterms = rest; else relKind = null;
+      }
       var hits = wordIndex().search(qterms.join(' '));
       if (!hits.length) hits = similarSearch(qterms);
       var out = [];
       var words = qterms.filter(function (t) { return /^[a-z]/.test(t); });
       for (var i = 0; i < hits.length; i++) {
         var h = hits[i], p = byNdc[h.id], m = M[h.id];
+        if (relKind && !releaseFits(p, relKind, relAbbr)) continue;
         // Match quality: 0 per exact word, 1 per prefix, 1 + edits per word found only by a different spelling.
         var tier = 0, typo = false;
         for (var j = 0; j < qterms.length; j++) {
@@ -283,7 +306,7 @@
             if (words.some(function (w) { return nt.some(function (t) { return t.indexOf(w) === 0; }); })) via = m.akaNames[j];
           }
         }
-        out.push({ product: p, tier: tier, lead: lead, o: order[p.ndc], typo: typo, via: via, extra: extraWords(p, words) });
+        out.push({ product: p, tier: tier, lead: lead, o: order[p.ndc], typo: typo, via: via, extra: extraWords(p, words) + (askedRelease ? 0 : modifiedRelease(p) * 0.5) });
       }
       return out;
     }

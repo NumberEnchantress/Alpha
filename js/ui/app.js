@@ -227,6 +227,11 @@
   function count(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function distinct(list, f) { var seen = {}, out = []; list.forEach(function (p) { var v = f(p) || ''; if (!seen[v.toLowerCase()]) { seen[v.toLowerCase()] = 1; out.push(v); } }); return out; }
 
+  // The release in a form ("tablet, extended release") stands out in the result row, so a look-alike
+  // row is told apart at a glance (2026-12-27).
+  function relForm(f) {
+    return esc(f).replace(/\b(extended release|delayed release|sustained release|controlled release|orally disintegrating|film coated, extended release)\b/gi, '<strong class="r-rel">$1</strong>');
+  }
   function renderResults(r, q) {
     var list = $('results');
     var html = '', scheme = Alpha.settings.scheme(S.ds), locs = S.ds.layout && S.ds.layout.locations;
@@ -239,7 +244,7 @@
         var cls = 'result' + (i < 3 ? ' top3' : '') + (i === 3 ? ' after-top3' : '');
         html += '<li id="r' + i + '" class="' + cls + '" role="option" aria-selected="' + (i === S.active) + '" data-i="' + i + '">' +
           '<span class="r-num">' + (i + 1) + '</span>' +
-          '<span class="r-name">' + esc(ui.name(p)) + ' ' + ui.show(p.strength) + (p.form ? ' <span class="r-meta">' + esc(p.form) + '</span>' : '') + typo +
+          '<span class="r-name">' + esc(ui.name(p)) + ' ' + ui.show(p.strength) + (p.form ? ' <span class="r-meta">' + relForm(p.form) + '</span>' : '') + typo +
             (scheme ? Alpha.info.basketTag(scheme, p, locs) : '') + '</span>' +
           '<span class="r-meta"><span class="ndc">' + esc(Alpha.ndc.format(p.ndc)) + '</span> · ' +
             (p.location != null ? esc(p.location) : 'location unknown') + ' · ' + ui.show(p.manufacturer) + '</span>' +

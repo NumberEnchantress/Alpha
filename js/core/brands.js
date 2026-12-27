@@ -50,8 +50,19 @@
     if (!a) return [];
     // (not a name the product already goes by)
     var own = (p.aka || []).map(norm);
-    return a.filter(function (b) { return own.indexOf(norm(b)) < 0; });
+    // Brands that differ by a release mark (Wellbutrin SR and Wellbutrin XL) share one form here
+    // ("tablet, extended release"), so the list cannot say which one a product is: such a brand
+    // is named only for a product whose own name carries its mark (2026-12-27).
+    var marks = {}, markOf = function (b) { var m = REL_MARK.exec(b); return m ? m[1].toUpperCase() : ''; };
+    a.forEach(function (b) { var m = markOf(b); if (m) marks[m] = 1; });
+    var mixed = Object.keys(marks).length > 1, mine = String(p.drug || '').toUpperCase();
+    return a.filter(function (b) {
+      if (own.indexOf(norm(b)) >= 0) return false;
+      var m = mixed && markOf(b);
+      return !m || new RegExp('\\b' + m + '\\b').test(mine);
+    });
   }
+  var REL_MARK = /\b(SR|XL|XR|ER|LA|CR|CD|XT|DR|ODT|EC|24|12)\b/i;
 
   // The generic a brand named in a search is, for a search that found no product by it:
   // genericOf('eliquis 5', table) -> { brand: 'Eliquis', generic: 'apixaban' }, or null.

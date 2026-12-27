@@ -10,6 +10,11 @@
   // undone: { prev: the earlier import, or null for the built-in data }.
   // Kept in this browser when there is room, else until the page is closed.
   var undoState = null;
+  // An import read and checked but not used yet (27 Dec 2026): nothing is replaced
+  // until "Use this list". Kept in memory only, so closing, cancelling or reloading
+  // leaves the list in use exactly as it was. { state, report, diff, before }
+  var pending = null;
+  var closes = 0; // times the dialog was closed: an import still reading when it closes is dropped
   function undoInfo() { return undoState || store.get('importUndo', null); }
 
   function saved() { return memory || store.get('imported', null); }
@@ -61,15 +66,17 @@
     var status = el.querySelector('#imp-status'), go = el.querySelector('#imp-go');
     var prodIn = el.querySelector('#imp-products'), robotIn = el.querySelector('#imp-robot');
     busy = true; if (go) go.disabled = true;
+    var gen = closes;
     var done = function () { busy = false; if (go) go.disabled = false; };
     status.textContent = 'Reading…';
     Promise.all([readFile(prodIn), readFile(robotIn)]).then(function (files) {
       var pf = files[0], rf = files[1];
       if (!pf && !rf) { done(); status.textContent = 'Choose a products CSV, a robot list, or both.'; return; }
       status.textContent = 'Importing… (a large file can take a few seconds)';
-      setTimeout(function () { try { run(pf, rf); } finally { done(); } }, 30); // let the status show before the work starts
+      setTimeout(function () { try { if (gen === closes) run(pf, rf); } finally { done(); } }, 30); // let the status show before the work starts; closed meanwhile: dropped, nothing changes
     }).catch(function (e) {
       done();
+      if (gen !== closes) return;
       // A file that is not readable text gets a report of its own (it replaces the earlier one).
       lastReport = { when: new Date().toLocaleString(), fileProblem: e.message, storedNote: 'Nothing was changed: the data in use is the same as before this import.' };
       if (!store.set('importReport', lastReport)) store.remove('importReport');
@@ -122,25 +129,109 @@
     var changed = productsOk && robotOk;
     if (pf && rf && productsOk && !robotOk) report.robotNotUsed = 'Neither file was used, because ' + rf.name + ' was refused; ' + pf.name + ' was read but not applied.';
     if (changed) {
-      var prevState = saved();
-      // The old report goes first, so a large one cannot take the room this import needs.
-      store.remove('importReport');
-      var source = [productsSource, rf && robotOk && rf.name].filter(Boolean).join(' + ');
-      var ok = keep({ products: products, source: source, when: report.when, productsAreSample: productsAreSample,
-        productsSource: productsSource, lineOf: lineOf, robotPrior: robotPrior, robotList: robotList });
-      undoState = { prev: prevState || null };
-      if (!store.set('importUndo', undoState)) store.remove('importUndo');
-      report.canUndo = true;
-      report.storedNote = ok ? 'Saved in this browser.' : 'This browser would not save it (blocked or too large); it will be gone when the page closes' + (prevState ? ', and the import saved earlier was removed from this browser so it cannot come back in its place' : '') + '. Use "Download as data file" to keep it.';
-    } else {
-      report.storedNote = 'Nothing was changed: the data in use is the same as before this import.';
+      // Not yet: show what would change, and wait for "Use this list".
+      report.pending = true;
+      report.storedNote = 'Not used yet: the list in use stays as it is until you choose "Use this list".';
+      pending = { report: report, before: lastReport, diff: compare(cur.products, products),
+        state: { products: products, source: [productsSource, rf && robotOk && rf.name].filter(Boolean).join(' + '), when: report.when, productsAreSample: productsAreSample,
+          productsSource: productsSource, lineOf: lineOf, robotPrior: robotPrior, robotList: robotList } };
+      lastReport = report;
+      Alpha.settings.open(); // the same data; the dialog now shows the preview
+      var pv = document.getElementById('imp-preview');
+      if (pv) { pv.scrollIntoView({ block: 'start' }); pv.focus(); }
+      var st0 = document.getElementById('imp-status'); if (st0) st0.textContent = 'Check the preview: nothing has been replaced yet.';
+      return;
     }
+    report.storedNote = 'Nothing was changed: the data in use is the same as before this import.';
     lastReport = report;
     // A report that cannot be stored must not leave the previous one to come back after a reload.
     if (!store.set('importReport', report)) store.remove('importReport');
     Alpha.settings.reload();
     Alpha.settings.open(); // rebuild the dialog with the new data and the report
     focusReport();
+  }
+
+  // "Use this list": the checked import replaces the list in use (Undo puts the old one back).
+  function usePending() {
+    if (!pending) return;
+    var report = pending.report, state = pending.state;
+    pending = null;
+    delete report.pending;
+    var prevState = saved();
+    // The old report goes first, so a large one cannot take the room this import needs.
+    store.remove('importReport');
+    var ok = keep(state);
+    undoState = { prev: prevState || null };
+    if (!store.set('importUndo', undoState)) store.remove('importUndo');
+    report.canUndo = true;
+    report.storedNote = ok ? 'Saved in this browser.' : 'This browser would not save it (blocked or too large); it will be gone when the page closes' + (prevState ? ', and the import saved earlier was removed from this browser so it cannot come back in its place' : '') + '. Use "Download as data file" to keep it.';
+    lastReport = report;
+    // A report that cannot be stored must not leave the previous one to come back after a reload.
+    if (!store.set('importReport', report)) store.remove('importReport');
+    Alpha.settings.reload();
+    Alpha.settings.open(); // rebuild the dialog with the new data and the report
+    focusReport();
+  }
+
+  // "Cancel", or the dialog closed: the checked import is dropped and nothing changes.
+  function cancelPending(quiet) {
+    if (!pending) return;
+    var before = pending.before;
+    pending = null;
+    lastReport = quiet ? before : { when: new Date().toLocaleString(), storedNote: 'Cancelled: nothing was changed; the list in use is the same as before.' };
+    if (quiet) return;
+    Alpha.settings.open();
+    focusReport();
+  }
+
+  // What an import would change in the list in use, by NDC: new, gone, and
+  // changed (with what changed). Fields compared are the ones a person sees.
+  var FIELDS = [['drug', 'name'], ['strength', 'strength'], ['form', 'form'], ['manufacturer', 'maker'], ['location', 'location'], ['unit', 'unit'], ['shelf', 'shelf'], ['robot', 'robot'], ['preferred', 'preferred']];
+  function compare(oldList, newList) {
+    var key = function (p) { return Alpha.ndc.digits(p.ndc) || String(p.ndc); };
+    var was = Object.create(null), seen = Object.create(null), out = { added: [], changed: [], gone: [], same: 0, before: oldList.length, after: newList.length };
+    oldList.forEach(function (p) { was[key(p)] = p; });
+    newList.forEach(function (p) {
+      var k = key(p), o = was[k];
+      if (seen[k]) return; seen[k] = 1;
+      if (!o) { out.added.push(p); return; }
+      var what = [];
+      FIELDS.forEach(function (f) {
+        var a = o[f[0]], b = p[f[0]];
+        if (a == null || a === '') a = undefined; if (b == null || b === '') b = undefined;
+        if (String(a) !== String(b)) what.push(f[1] + ' ' + show(a) + ' → ' + show(b));
+      });
+      if (what.length) out.changed.push({ p: p, what: what.join('; ') }); else out.same++;
+    });
+    oldList.forEach(function (p) { if (!seen[key(p)]) out.gone.push(p); });
+    return out;
+  }
+  function show(v) { return v === undefined ? '(none)' : v === true ? 'yes' : v === false ? 'no' : String(v); }
+  var LISTED = 20;
+  function previewHtml() {
+    if (!pending) return '';
+    var d = pending.diff, rep = pending.report, p = rep.products;
+    var name = function (x) { return esc(Alpha.ndc.format(x.ndc) + ' ' + [x.drug, x.strength].filter(Boolean).join(' ')); };
+    var list = function (title, items, line, id) {
+      if (!items.length) return '';
+      return '<details data-testid="pv-' + id + '"><summary>' + title + ' (' + items.length + ')</summary><ul class="pv-list small">' +
+        items.slice(0, LISTED).map(function (x) { return '<li>' + line(x) + '</li>'; }).join('') +
+        (items.length > LISTED ? '<li class="muted">and ' + (items.length - LISTED) + ' more</li>' : '') + '</ul></details>';
+    };
+    var unread = p ? p.skipped.length : 0;
+    var goneMost = d.before >= 10 && d.gone.length * 2 > d.before;
+    return '<div class="imp-preview" id="imp-preview" tabindex="-1" role="region" aria-labelledby="pv-title">' +
+      '<h3 id="pv-title">Check before using this list</h3>' +
+      '<p data-testid="pv-summary"><strong>' + d.after + '</strong> products in the new list, <strong>' + d.before + '</strong> in the list in use now: ' +
+        '<strong>' + d.added.length + ' new</strong>, <strong>' + d.changed.length + ' changed</strong>, <strong>' + d.gone.length + ' gone</strong>, ' + d.same + ' the same.' +
+        (p ? ' ' + unread + (unread === 1 ? ' row' : ' rows') + ' could not be read' + (unread ? ' (listed below)' : '') + '.' : '') + '</p>' +
+      (goneMost ? '<p class="note-bad" data-testid="pv-gone-most">This would take ' + d.gone.length + ' of the ' + d.before + ' products off the list in use. Is it the right file?</p>' : '') +
+      (d.after === 0 ? '<p class="note-bad">The new list is empty.</p>' : '') +
+      list('New', d.added, name, 'new') +
+      list('Changed', d.changed, function (c) { return name(c.p) + ': <span class="muted">' + esc(c.what) + '</span>'; }, 'changed') +
+      list('Gone', d.gone, name, 'gone') +
+      '<p class="pv-btns"><button type="button" class="btn primary" id="imp-use">Use this list</button> <button type="button" class="btn" id="imp-cancel">Cancel</button> ' +
+      '<span class="small muted">Nothing is replaced until you choose. Afterwards "Undo the last import" brings the old list back.</span></p></div>';
   }
 
   // Puts back what was in use before the last import.
@@ -253,7 +344,7 @@
       if (p.problem) h += '<p class="note-bad" data-testid="import-problem">' + esc(rep.productsFile) + ': ' + esc(p.problem) + '</p>';
       if (p.fatal && p.misfits && p.misfits.length) h += '<h4>Lines to fix</h4>' + table(p.misfits, [['row', 'Line'], ['why', 'Why'], ['text', 'The line']]);
       if (!p.fatal) {
-        var notApplied = !!rep.robotNotUsed && /^Neither/.test(rep.robotNotUsed); // read, but the other file was refused
+        var notApplied = rep.pending || (!!rep.robotNotUsed && /^Neither/.test(rep.robotNotUsed)); // not used yet, or read but the other file was refused
         h += '<p><strong>' + esc(rep.productsFile) + '</strong>' + (notApplied ? ' (read, not applied)' : '') + ': ' + p.rows + (p.rows === 1 ? ' row read, <strong>' : ' rows read, <strong>') +
           p.imported + (notApplied ? ' would be imported' : ' imported') + '</strong>, ' +
           p.skipped.length + ' skipped, ' + noteRows(p.notes.filter(function (n) { return !n.routine; })) + ' with notes to check' + (p.split ? ', ' + p.split + ' descriptions split into drug and strength' : '') + '.</p>';
@@ -299,7 +390,7 @@
   var REPORT_BTN = '<p><button type="button" class="btn small" data-act="report-csv">Download the report (CSV)</button></p>';
   function undoBtn(rep) {
     // Offered while the import it would undo is the one in use (also after a refused import, which changed nothing).
-    return undoInfo() && !rep.undone ? '<p><button type="button" class="btn small" data-act="import-undo">' + (/^Stopped/.test(rep.storedNote || '') ? 'Use the imported data again' : 'Undo the last import') + '</button> <span class="small muted">puts back the data in use before ' + (/^Stopped/.test(rep.storedNote || '') ? 'you stopped' : 'the last import that changed it') + (store.raw('importUndo') == null ? ' (until the page is closed)' : '') + '</span></p>' : '';
+    return undoInfo() && !rep.undone && !rep.pending ? '<p><button type="button" class="btn small" data-act="import-undo">' + (/^Stopped/.test(rep.storedNote || '') ? 'Use the imported data again' : 'Undo the last import') + '</button> <span class="small muted">puts back the data in use before ' + (/^Stopped/.test(rep.storedNote || '') ? 'you stopped' : 'the last import that changed it') + (store.raw('importUndo') == null ? ' (until the page is closed)' : '') + '</span></p>' : '';
   }
 
   function mount(el) {
@@ -317,14 +408,18 @@
         '<button type="button" class="btn" id="imp-dl">Download as data file</button>' : '') + '</div>' +
       '<p class="small muted">Columns are matched by name: NDC, drug (or description), strength, form, manufacturer, location, unit, shelf, pack size, NIOSH, safety cap, 20/40/60 dram, robot, preferred, rank, notes. ' +
       'Imported data stays in this browser. The download (store.js) is a copy for your own use; nothing is uploaded.</p>' +
-      '<p id="imp-status" class="small" role="status"></p></div>' + reportHtml(lastReport);
+      '<p id="imp-status" class="small" role="status"></p></div>' + previewHtml() + reportHtml(lastReport);
     el.querySelector('#imp-go').addEventListener('click', function () { doImport(el); });
     var st = el.querySelector('#imp-stop');
     if (st) { st.addEventListener('click', stop); el.querySelector('#imp-dl').addEventListener('click', download); }
     el.addEventListener('click', function (e) {
       if (e.target.closest('[data-act="report-csv"]')) downloadReport();
       else if (e.target.closest('[data-act="import-undo"]')) undo();
+      else if (e.target.closest('#imp-use')) usePending();
+      else if (e.target.closest('#imp-cancel')) cancelPending();
     });
+    var dlg = el.closest('dialog');
+    if (dlg && !dlg._impClose) { dlg._impClose = true; dlg.addEventListener('close', function () { closes++; cancelPending(true); }); }
   }
 
   // After an import the dialog reopens; move focus to the report, and say
@@ -339,5 +434,5 @@
     return false;
   }
 
-  Alpha.importer = { dataset: dataset, mount: mount, focusReport: focusReport, lastReport: function () { return lastReport; } };
+  Alpha.importer = { dataset: dataset, mount: mount, focusReport: focusReport, lastReport: function () { return lastReport; }, pending: function () { return !!pending; } };
 })(window.Alpha);
