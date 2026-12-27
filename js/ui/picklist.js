@@ -81,6 +81,7 @@
           return '<option value="' + o[0] + '"' + (mode === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
         }).join('') + '</select></label>' +
       (pl.stops.length ? '<button type="button" class="btn small" id="pick-route" aria-pressed="' + showRoute + '">Route on map</button>' : '') +
+      (items.length ? '<button type="button" class="btn small" id="pick-print">Print</button>' : '') +
       (items.length ? '<button type="button" class="btn small" id="pick-clear">Clear</button>' : '') +
       '</div></div>';
     if (undo) h += '<p class="pick-undo">List cleared. <button type="button" class="btn small" id="pick-undo">Undo</button></p>';
@@ -111,6 +112,66 @@
         return { unit: s.unit, n: s.n, done: s.rows.every(function (r) { return done[r.ndc]; }), current: s.rows.some(function (r) { return r.ndc === current; }) };
       })
     });
+  }
+
+  // A sheet to carry: the floor with the walk drawn, and the list in walking order with a box to
+  // tick by hand, each product's NDC, place, look (from its label) and maker. Printed in light colours
+  // whatever the theme; the screen is left as it was. (2026-12-27)
+  function sheet() {
+    var ds = ctx.ds(), pl = plan(), lay = ds && ds.layout;
+    var h = '<h1>Pick list <span>' + items.length + (items.length === 1 ? ' product' : ' products') +
+      (pl.stops.length ? ', ' + pl.stops.length + (pl.stops.length === 1 ? ' stop' : ' stops') : '') + '</span></h1>' +
+      '<p class="ps-sub">' + esc((ds && ds.meta && ds.meta.name) || '') + ' · printed ' + esc(new Date().toLocaleDateString()) + '</p>';
+    var svg = document.querySelector('#map svg');
+    if (svg && lay && pl.stops.length) {
+      var was = showRoute; showRoute = true; drawRoute();
+      var c = svg.cloneNode(true);
+      showRoute = was; drawRoute();
+      var k = Math.max(lay.width, lay.depth) / 100;
+      c.setAttribute('viewBox', -k + ' ' + -k + ' ' + (lay.width + 2 * k) + ' ' + (lay.depth + 2 * k));
+      c.removeAttribute('role'); c.setAttribute('aria-hidden', 'true');
+      var mk = c.querySelector('#map-marker'); if (mk) mk.parentNode.removeChild(mk);
+      [].forEach.call(c.querySelectorAll('.loc-hi, .unit-hi, .unit-est'), function (g) { g.classList.remove('loc-hi', 'unit-hi', 'unit-est'); });
+      [].forEach.call(c.querySelectorAll('.route-stop.current'), function (g) { g.classList.remove('current'); });
+      [].forEach.call(c.querySelectorAll('[id]'), function (g) { if (g.tagName.toLowerCase() !== 'pattern') g.removeAttribute('id'); });
+      [].forEach.call(c.querySelectorAll('[tabindex]'), function (g) { g.removeAttribute('tabindex'); });
+      h += '<div class="map ps-map"></div>';
+      var mapHtml = c;
+    }
+    h += '<table class="ps-list"><thead><tr><th>✓</th><th>Stop</th><th>Product</th><th>NDC</th><th>Where</th><th>Looks like</th><th>Maker</th></tr></thead><tbody>' +
+      pl.rows.map(function (row) {
+        var p = row.p, look = '';
+        if (p && Alpha.pills && window.ALPHA_PILLS) {
+          var L = Alpha.pills.looksOf(p, window.ALPHA_PILLS)[0];
+          if (L) { var d = Alpha.pills.describe(L, p.form); look = (d.mark ? '<b>' + esc(d.mark) + '</b> · ' : '') + esc(d.text); }
+        }
+        return '<tr' + (done[row.ndc] ? ' class="ps-done"' : '') + '><td class="ps-box">' + (done[row.ndc] ? '☑' : '☐') + '</td>' +
+          '<td class="ps-n">' + (row.n || '–') + '</td>' +
+          '<td>' + (p ? '<b>' + esc(Alpha.ui.name(p)) + (p.strength ? ' ' + esc(p.strength) : '') + '</b>' + (p.form ? ' ' + esc(p.form) : '') : 'not in this list of products') + '</td>' +
+          '<td class="ps-ndc">' + esc(Alpha.ndc.format(row.ndc)) + '</td>' +
+          '<td>' + where(row) + '</td><td>' + look + '</td><td>' + esc((p && p.manufacturer) || '') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    var el = document.getElementById('pick-sheet');
+    if (!el) { el = document.createElement('div'); el.id = 'pick-sheet'; el.className = 'pick-sheet'; document.body.appendChild(el); }
+    el.innerHTML = h;
+    if (mapHtml) el.querySelector('.ps-map').appendChild(mapHtml);
+    return el;
+  }
+
+  var themeBefore = null;
+  function donePrinting() {
+    document.body.classList.remove('printing-pick');
+    if (themeBefore) { document.documentElement.setAttribute('data-theme', themeBefore); themeBefore = null; }
+  }
+  function print() {
+    if (!items.length) return;
+    donePrinting();
+    sheet();
+    themeBefore = document.documentElement.getAttribute('data-theme');
+    document.documentElement.setAttribute('data-theme', 'light');
+    document.body.classList.add('printing-pick');
+    window.addEventListener('afterprint', donePrinting, { once: true });
+    window.print();
   }
 
   // The button on the open product's card.
@@ -173,6 +234,7 @@
       var b = e.target.closest('button');
       if (!b) return;
       if (b.id === 'pick-route') { showRoute = !showRoute; save(); render(); return; }
+      if (b.id === 'pick-print') { print(); return; }
       if (b.id === 'pick-clear') {
         undo = { items: items.slice(), done: Object.assign({}, done) };
         items = []; done = {}; save(); render();
@@ -198,7 +260,7 @@
   }
 
   Alpha.pick = {
-    init: init, render: render, decorate: decorate, add: add, toggle: toggle,
+    init: init, render: render, decorate: decorate, add: add, toggle: toggle, print: print,
     has: function (p) { return !!p && items.indexOf(p.ndc) >= 0; },
     // a product opened on purpose (Enter, a click, a scan): added when "add each" is on
     opened: function (p) {

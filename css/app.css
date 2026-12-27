@@ -497,3 +497,22 @@ button.chip:hover { border-color: var(--sel-line); }
 .pid-mark { font-family: ui-monospace, Consolas, monospace; letter-spacing: .05em; }
 .pid-near { font-size: .85rem; font-weight: 700; border: 1px solid currentColor; border-radius: 4px; padding: 0 .3rem; }
 .pid-note { font-size: .9rem; opacity: .85; }
+/* Pick list sheet (picklist.js print()): shown only when printing the list */
+.pick-sheet { display: none; }
+@media print {
+  body.printing-pick > *:not(#pick-sheet) { display: none !important; }
+  body.printing-pick { background: #fff; color: #000; }
+  body.printing-pick #pick-sheet { display: block; font-size: 10.5pt; }
+  #pick-sheet h1 { font-size: 16pt; margin: 0; }
+  #pick-sheet h1 span { font-size: 11pt; font-weight: 400; }
+  #pick-sheet .ps-sub { margin: .1rem 0 .5rem; }
+  #pick-sheet .ps-map { height: auto; border: 1px solid #999; margin-bottom: .6rem; break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  #pick-sheet .ps-map svg { display: block; width: 100%; height: auto; max-height: 11cm; }
+  #pick-sheet .ps-list { width: 100%; border-collapse: collapse; }
+  #pick-sheet .ps-list th, #pick-sheet .ps-list td { border-bottom: 1px solid #bbb; padding: .2rem .3rem; text-align: left; vertical-align: top; }
+  #pick-sheet .ps-list tr { break-inside: avoid; }
+  #pick-sheet .ps-box { font-size: 15pt; line-height: 1; }
+  #pick-sheet .ps-n { font-weight: 700; text-align: center; }
+  #pick-sheet .ps-ndc { font-family: ui-monospace, Consolas, monospace; white-space: nowrap; }
+  #pick-sheet .ps-done { color: #666; }
+}
