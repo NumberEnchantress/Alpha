@@ -38,12 +38,13 @@
 
   function open() {
     if (!built) build();
+    if (stream || raf) stop();   // a running camera is let go first, so no stream is left live (2026-12-26)
     frozen = false; result = null; recent = []; said = '';
     var mine = ++session;   // a later open or a close makes this one stale
     $('[data-act=freeze]').textContent = 'Freeze'; $('[data-act=freeze]').setAttribute('aria-pressed', 'false');
     $('.cam-count').textContent = 'Starting the camera…';
     say('');
-    dlg.showModal();
+    if (!dlg.open) dlg.showModal();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       $('.cam-count').textContent = '';
       return say('This browser gives no camera here. The camera needs the page on https or localhost.');
@@ -81,7 +82,14 @@
     if (work.width !== w || work.height !== h) { work.width = view.width = w; work.height = view.height = h; }
     var wx = work.getContext('2d', { willReadFrequently: true });
     wx.drawImage(video, 0, 0, w, h);
-    result = Alpha.pillcount.count(wx.getImageData(0, 0, w, h));
+    try { result = Alpha.pillcount.count(wx.getImageData(0, 0, w, h)); }
+    catch (e) {
+      // Stop counting rather than fail on every frame; the picture stays until the screen is closed.
+      cancelAnimationFrame(raf); raf = 0; result = null; recent = [];
+      $('.cam-count').textContent = '';
+      say('Counting stopped: something went wrong (' + (e && e.name || 'error') + '). Close and open the camera to try again.');
+      return;
+    }
     recent.push(result.count); if (recent.length > 5) recent.shift();
     draw();
   }
