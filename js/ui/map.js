@@ -14,7 +14,8 @@
   var k = 1; // floor units per "standard" unit: a 100-wide floor has k = 1
   var unitOrder = [];
   // Zoom: the viewBox shows 1/z of the floor (same shape as the whole), z from 1 (whole floor) to ZMAX.
-  var full = null, view = null, z = 1, ZMAX = 5, fitMode = false, picking = false;
+  // On a phone (fitMode) a zoomed view takes the pane's shape instead, so it fills the pane (viewSize).
+  var full = null, view = null, z = 1, ZMAX = 5, fitMode = false, picking = false, hiBox = null;
 
   // A rect may be turned (rect.rot, degrees clockwise about its centre), for
   // shelving set at an angle. Its face (N, E, S, W) is a side of the turned
@@ -148,9 +149,9 @@
       svg.style.minWidth = fit ? '' : Math.ceil(minW) + 'px'; svg.style.minHeight = fit ? '' : Math.ceil(minH) + 'px';
     };
     applyMin();
-    if (narrow && !narrow._alphaMin) { narrow._alphaMin = true; (narrow.addEventListener ? narrow.addEventListener('change', function () { applyMin(); keepInView(); }) : narrow.addListener(applyMin)); }
+    if (narrow && !narrow._alphaMin) { narrow._alphaMin = true; (narrow.addEventListener ? narrow.addEventListener('change', function () { applyMin(); reshape(); keepInView(); }) : narrow.addListener(applyMin)); }
     if (window.ResizeObserver && !mapRO) {
-      mapRO = new ResizeObserver(function (en) { var r = en[0].contentRect; box = { w: r.width, h: r.height }; keepInView(); }); // also after a resize
+      mapRO = new ResizeObserver(function (en) { var r = en[0].contentRect; box = { w: r.width, h: r.height }; reshape(); keepInView(); }); // also after a resize
       mapRO.observe(el);
     }
   }
@@ -186,6 +187,7 @@
     marker.setAttribute('visibility', 'hidden');
     markerEst.setAttribute('visibility', 'hidden');
     markerRing.setAttribute('visibility', 'hidden');
+    hiBox = null;
     if (!loc || !loc.location) {
       focus = null;
       title.textContent = !loc ? 'Floor map' : loc.code != null ? 'Floor map · ' + loc.code + ' is not on the map yet' : 'Floor map · location unknown';
@@ -216,7 +218,10 @@
     var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     L.units.forEach(function (u) { var b = bbox(u.rect); x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x + b.w); y0 = Math.min(y0, b.y); y1 = Math.max(y1, b.y + b.h); });
     focus = [(x0 + x1) / 2, (y0 + y1) / 2];
+    hiBox = { x0: x0, y0: y0, x1: x1, y1: y1 };
     if (loc.unit) {
+      var ub = bbox(loc.unit.rect); // the chosen unit, not the whole location
+      hiBox = { x0: ub.x, y0: ub.y, x1: ub.x + ub.w, y1: ub.y + ub.h };
       var p = standPoint(loc.unit);
       if (p) {
         marker.setAttribute('transform', 'translate(' + p[0] + ' ' + p[1] + ') scale(' + k + ')');
@@ -229,6 +234,7 @@
           } else markerRing.setAttribute('visibility', 'visible'); // no free spot: a dashed ring says "estimated"
         }
         focus = p;
+        hiBox = { x0: Math.min(hiBox.x0, p[0] - 1.8 * k), y0: Math.min(hiBox.y0, p[1] - 1.8 * k), x1: Math.max(hiBox.x1, p[0] + 1.8 * k), y1: Math.max(hiBox.y1, p[1] + 1.8 * k) }; // and the marker
       }
     }
     if (!picking) zoomToReadable();
@@ -241,7 +247,12 @@
     if (!fitMode || !focus) return;
     var bw = box ? box.w : el.clientWidth, bh = box ? box.h : el.clientHeight;
     var need = bw && bh ? Math.max(minW / bw, minH / bh) : 1;
-    if (z < need - 0.001) { var zz = Math.min(ZMAX, need); setView(focus[0] - full.w / zz / 2, focus[1] - full.h / zz / 2, zz); }
+    if (z < need - 0.001) {
+      var zz = Math.min(ZMAX, need), vs = viewSize(zz), c = focus;
+      // Centre the unit and the marker together when both fit; otherwise the marker.
+      if (hiBox && hiBox.x1 - hiBox.x0 <= vs.w * 0.9 && hiBox.y1 - hiBox.y0 <= vs.h * 0.9) c = [(hiBox.x0 + hiBox.x1) / 2, (hiBox.y0 + hiBox.y1) / 2];
+      setView(c[0] - vs.w / 2, c[1] - vs.h / 2, zz);
+    }
   }
   function keepInView() {
     if (focus && z > 1) panToSee(focus);
@@ -302,9 +313,24 @@
      press that does not move more than a few pixels is still a click or tap
      on a section. Only the viewBox changes, so strokes and the readable-size
      floor (minW, minH) are untouched. */
+  // The part of the floor shown at zoom zz. On a phone it has the pane's shape (up to the whole
+  // floor's width or depth), so a zoomed map fills the pane instead of keeping the floor's shape
+  // and leaving a strip empty while sections at the sides are cut off. Elsewhere, the floor's shape.
+  function viewSize(zz) {
+    var bw = box ? box.w : 0, bh = box ? box.h : 0;
+    if (!fitMode || !bw || !bh || zz <= 1.0001) return { w: full.w / zz, h: full.h / zz };
+    var s = zz * Math.min(bw / full.w, bh / full.h); // screen px per floor unit
+    return { w: Math.min(full.w, bw / s), h: Math.min(full.h, bh / s) };
+  }
+  // After the pane changes size or mode, keep the middle of the view where it was.
+  function reshape() {
+    if (!svg || !view || z <= 1.0001) return;
+    var vs = viewSize(z);
+    if (Math.abs(vs.w - view.w) > 1e-6 || Math.abs(vs.h - view.h) > 1e-6) setView(view.x + view.w / 2 - vs.w / 2, view.y + view.h / 2 - vs.h / 2, z);
+  }
   function setView(x, y, zz) {
     z = Math.max(1, Math.min(ZMAX, zz));
-    var w = full.w / z, h = full.h / z;
+    var vs = viewSize(z), w = vs.w, h = vs.h;
     x = Math.max(full.x, Math.min(full.x + full.w - w, x));
     y = Math.max(full.y, Math.min(full.y + full.h - h, y));
     view = { x: x, y: y, w: w, h: h };
@@ -323,6 +349,8 @@
     if (!p) return;
     var z2 = Math.max(1, Math.min(ZMAX, z * f)), r = z / z2;
     setView(p.x - (p.x - view.x) * r, p.y - (p.y - view.y) * r, z2);
+    // On a phone the view's shape can change with the zoom (viewSize): put the point back under (cx, cy).
+    if (fitMode) { var q = toFloor(cx, cy); if (q && (Math.abs(q.x - p.x) > 1e-6 || Math.abs(q.y - p.y) > 1e-6)) setView(view.x + p.x - q.x, view.y + p.y - q.y, z); }
   }
   // Pan by (dx, dy) screen pixels; returns what the viewBox could not take.
   function panBy(dx, dy) {
