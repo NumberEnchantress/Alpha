@@ -219,6 +219,17 @@
       return any ? wordIndex().search({ combineWith: 'AND', queries: queries }) : [];
     }
 
+    // Words of a drug's name the search did not ask for, leaving out salts and "and": so a tie goes to
+    // the drug asked for, "amlodipine 10" to amlodipine besylate before amlodipine and atorvastatin (2026-12-27).
+    var NOT_ASKED = /^(and|with|in|of|hcl|hydrochloride|dihydrochloride|hydrobromide|besylate|besilate|maleate|mesylate|tartrate|succinate|sodium|potassium|calcium|magnesium|sulfate|acetate|citrate|fumarate|phosphate|bromide|chloride|monohydrate|dihydrate|trihydrate|anhydrous|hyclate|medoxomil|disoproxil|axetil|cilexetil|bitartrate|tromethamine|lysine|usp)$/;
+    function extraWords(p, words) {
+      var t = tokenize(p.drug || ''), n = 0;
+      for (var i = 0; i < t.length; i++) {
+        if (NOT_ASKED.test(t[i]) || /^\d/.test(t[i])) continue;
+        if (!words.some(function (w) { return t[i].indexOf(w) === 0; })) n++;
+      }
+      return n;
+    }
     function textSearch(q) {
       var qterms = tokenize(q);
       if (!qterms.length) return [];
@@ -272,7 +283,7 @@
             if (words.some(function (w) { return nt.some(function (t) { return t.indexOf(w) === 0; }); })) via = m.akaNames[j];
           }
         }
-        out.push({ product: p, tier: tier, lead: lead, o: order[p.ndc], typo: typo, via: via });
+        out.push({ product: p, tier: tier, lead: lead, o: order[p.ndc], typo: typo, via: via, extra: extraWords(p, words) });
       }
       return out;
     }
@@ -334,7 +345,7 @@
     }
     function isNdcQuery(q) { return !/[a-z]/i.test(q) && ndc.digits(q).length >= 5; }
     // Exact and prefix matches first, then anything found only by a different spelling.
-    function byQuality(a, b) { return ((a.typo ? 1 : 0) - (b.typo ? 1 : 0)) || (a.tier - b.tier) || ((a.lead || 0) - (b.lead || 0)) || (a.o - b.o); }
+    function byQuality(a, b) { return ((a.typo ? 1 : 0) - (b.typo ? 1 : 0)) || (a.tier - b.tier) || ((a.lead || 0) - (b.lead || 0)) || ((a.extra || 0) - (b.extra || 0)) || (a.o - b.o); }
 
     // Products. Returns { mode: 'empty' | 'text' | 'ndc', kind: 'products', results: [{ product, tier, typo }], total }
     function search(text, limit) {
@@ -361,7 +372,8 @@
       var hits = textSearch(q), groups = Object.create(null), list = [];
       for (var i = 0; i < hits.length; i++) {
         var h = hits[i], m = M[h.product.ndc], g = groups[m.key];
-        if (!g) { g = groups[m.key] = { value: m.key, label: m.name, sort: m.sort, drug: h.product.drug, products: [], typo: true, tier: Infinity, lead: 1 }; list.push(g); }
+        if (!g) { g = groups[m.key] = { value: m.key, label: m.name, sort: m.sort, drug: h.product.drug, products: [], typo: true, tier: Infinity, lead: 1, extra: h.extra }; list.push(g); }
+        g.extra = Math.min(g.extra, h.extra);
         g.products.push(h.product);
         if (!h.typo && g.typo) { g.typo = false; g.tier = Infinity; g.lead = 1; }
         if (h.typo === g.typo) { g.tier = Math.min(g.tier, h.tier); g.lead = Math.min(g.lead, h.lead); }
@@ -369,7 +381,7 @@
       }
       list.forEach(function (g) { if (g.lead !== 0.25) delete g.via; });
       list.sort(function (a, b) {
-        return ((a.typo ? 1 : 0) - (b.typo ? 1 : 0)) || (a.typo ? a.tier - b.tier : 0) || (a.lead - b.lead) || (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0);
+        return ((a.typo ? 1 : 0) - (b.typo ? 1 : 0)) || (a.typo ? a.tier - b.tier : 0) || (a.lead - b.lead) || (a.typo ? 0 : a.extra - b.extra) || (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0);
       });
       var shown = limit ? list.slice(0, limit) : list;
       shown.forEach(function (g) { g.products.sort(function (a, b) { return order[a.ndc] - order[b.ndc]; }); });

@@ -291,7 +291,7 @@
     var r = Alpha.pillid ? Alpha.pillid.byImprint(q.trim()) : null;
     if (!r) return '';
     var p = r.product;
-    return 'A pill marked “' + q.trim() + '” is ' + p.drug + ' ' + (p.strength || '') + (r.count > 1 ? ' (or ' + (r.count - 1) + ' more)' : '') +
+    return 'A pill marked “' + q.trim().toUpperCase() + '” is ' + p.drug + ' ' + (p.strength || '') + (r.count > 1 ? ' (or ' + (r.count - 1) + ' more)' : '') +
       (touch() ? ': tap the Pill button to see it. ' : ': Alt+I shows it. ');
   }
 

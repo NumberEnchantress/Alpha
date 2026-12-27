@@ -76,14 +76,15 @@
     var h = '<div class="pick-head"><h2 class="pick-title">Pick list <span class="pick-left">' +
       (items.length ? (left ? left + ' of ' + items.length + ' to go' : 'all ' + items.length + ' picked') : 'empty') + '</span></h2>' +
       '<div class="pick-tools">' +
-      '<label class="pick-auto">When I open a product: <select id="pick-mode">' +
-        [['show', 'just show it'], ['add', 'add it to the list'], ['tick', 'tick it off the list']].map(function (o) {
-          return '<option value="' + o[0] + '"' + (mode === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
-        }).join('') + '</select></label>' +
       (pl.stops.length ? '<button type="button" class="btn small" id="pick-route" aria-pressed="' + showRoute + '">Route on map</button>' : '') +
       (items.length ? '<button type="button" class="btn small" id="pick-print">Print</button>' : '') +
       (items.length ? '<button type="button" class="btn small" id="pick-clear">Clear</button>' : '') +
-      '</div></div>';
+      '</div></div>' +
+      // (its own line, so the buttons share the title's and more of the list shows; 2026-12-27)
+      '<label class="pick-auto">When I open a product: <select id="pick-mode">' +
+        [['show', 'just show it'], ['add', 'add it to the list'], ['tick', 'tick it off the list']].map(function (o) {
+          return '<option value="' + o[0] + '"' + (mode === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+        }).join('') + '</select></label>';
     if (undo) h += '<p class="pick-undo">List cleared. <button type="button" class="btn small" id="pick-undo">Undo</button></p>';
     if (items.length) {
       h += '<ol class="pick-list">' + pl.rows.map(function (row) {

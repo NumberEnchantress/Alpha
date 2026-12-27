@@ -148,12 +148,12 @@ button.chip:hover { border-color: var(--sel-line); }
 .r-typo { font-size: .85rem; font-weight: 700; background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--alert-ink); padding: 0 .3rem; white-space: normal; }
 
 /* Pick list (2026-12-26): between the results and the product, in walking order */
-.pick { flex: none; max-height: 34%; overflow-y: auto; padding: .35rem .7rem .45rem; border-bottom: 2px solid var(--rule); }
+.pick { flex: none; max-height: 40%; overflow-y: auto; padding: .35rem .7rem .45rem; border-bottom: 2px solid var(--rule); }
 .pick-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
 .pick-title { margin: 0; font-size: 1.05rem; }
 .pick-left { font-weight: 400; color: var(--muted); font-size: .92rem; margin-left: .3rem; }
 .pick-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; margin-left: auto; font-size: .9rem; }
-.pick-auto { display: inline-flex; align-items: center; gap: .25rem; cursor: pointer; }
+.pick-auto { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; cursor: pointer; font-size: .9rem; margin-top: .2rem; }
 .pick-tools .btn[aria-pressed="true"] { background: var(--sel-bg); border-color: var(--sel-line); }
 .pick-undo { margin: .3rem 0 0; }
 .pick-list { list-style: none; margin: .3rem 0 0; padding: 0; }
@@ -497,6 +497,8 @@ button.chip:hover { border-color: var(--sel-line); }
 .pid-mark { font-family: ui-monospace, Consolas, monospace; letter-spacing: .05em; }
 .pid-near { font-size: .85rem; font-weight: 700; border: 1px solid currentColor; border-radius: 4px; padding: 0 .3rem; }
 .pid-note { font-size: .9rem; opacity: .85; }
+.pid-x-form { position: sticky; top: 0; float: right; z-index: 1; margin: 0; }
+.pid-x { font-size: 1.4rem; line-height: 1; min-width: 2.6rem; min-height: 2.6rem; padding: 0; }
 /* Pick list sheet (picklist.js print()): shown only when printing the list */
 .pick-sheet { display: none; }
 @media print {

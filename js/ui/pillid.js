@@ -14,6 +14,8 @@
     var ch = P.choices(products(), table());
     function opts(list) { return '<option value="">any</option>' + list.map(function (v) { return '<option value="' + esc(v) + '">' + esc(title(v)) + '</option>'; }).join(''); }
     el.innerHTML =
+      // a close button that stays in sight while a long list scrolls (a phone has no Esc)
+      '<form method="dialog" class="pid-x-form"><button class="btn pid-x" aria-label="Close Pill ID">×</button></form>' +
       '<h2 id="pillid-title">Identify a pill</h2>' +
       '<div class="pid-fields">' +
         '<label class="pid-imprint">Printed on it <input id="pid-imprint" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. ML 35"></label>' +
