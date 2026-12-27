@@ -240,6 +240,7 @@
       var typo = o.typo ? ' <span class="r-typo">different spelling: check the name</span>' : '';
       // found by a brand name: the generic, and the brand it was found by
       if (!o.typo && o.via) typo = ' <span class="r-via">for ' + esc(o.via) + '</span>';
+      if (!o.typo && o.vol) typo += ' <span class="r-via r-vol">' + esc(o.vol) + ' is the volume, not the dose</span>';
       if (S.list === 'products') {
         var cls = 'result' + (i < 3 ? ' top3' : '') + (i === 3 ? ' after-top3' : '');
         html += '<li id="r' + i + '" class="' + cls + '" role="option" aria-selected="' + (i === S.active) + '" data-i="' + i + '">' +

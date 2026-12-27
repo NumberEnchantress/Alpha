@@ -239,6 +239,27 @@
       var s = String(p.form || '') + ' ' + String(p.drug || '');
       return REL_FORM[kind].test(s) || new RegExp('\\b' + abbr + '\\b', 'i').test(s + ' ' + String(p.brand || ''));
     }
+    // A number typed after a name is a dose first (2026-12-27): "epinephrine .3" means
+    // 0.3 mg, so 0.3 mg/0.3 mL comes before 0.15 mg/0.3 mL, where .3 is only the volume. A product whose
+    // strength has the number only after the "/" (the volume or amount it is in: "/0.3 mL", "/100 g") is
+    // listed below every product that has it as the amount of drug, and says why it is there.
+    // With a volume unit typed ("0.3 ml"), the number is a volume and nothing moves.
+    var VOL_UNIT = /^(ml|l|liter|liters|litre|cc)$/;
+    function strengthNumbers(s) {
+      var t = String(s || '').toLowerCase().replace(/(^|[^\d])\.(\d)/g, '$10.$2'), re = /(\/\s*)?(\d+(?:\.\d+)?)\s*([a-z%]*)/g, r, out = { dose: [], per: [] };
+      while ((r = re.exec(t))) (r[1] ? out.per : out.dose).push({ n: parseFloat(r[2]), unit: r[3] });
+      return out;
+    }
+    function volumeOnly(p, nums) {
+      if (!nums.length) return null;
+      var sn = strengthNumbers(p.strength);
+      for (var i = 0; i < nums.length; i++) {
+        var n = nums[i];
+        if (sn.dose.some(function (d) { return d.n === n; })) continue;
+        for (var j = 0; j < sn.per.length; j++) if (sn.per[j].n === n) return (String(n) + ' ' + sn.per[j].unit.replace(/^ml$/, 'mL')).trim();
+      }
+      return null;
+    }
     function extraWords(p, words) {
       var t = tokenize(p.drug || ''), n = 0;
       for (var i = 0; i < t.length; i++) {
@@ -259,6 +280,8 @@
       if (!hits.length) hits = similarSearch(qterms);
       var out = [];
       var words = qterms.filter(function (t) { return /^[a-z]/.test(t); });
+      var nums = [];
+      qterms.forEach(function (t, j) { if (/^\d+(\.\d+)?$/.test(t) && !VOL_UNIT.test(qterms[j + 1] || '')) nums.push(parseFloat(t)); });
       for (var i = 0; i < hits.length; i++) {
         var h = hits[i], p = byNdc[h.id], m = M[h.id];
         if (relKind && !releaseFits(p, relKind, relAbbr)) continue;
@@ -306,7 +329,8 @@
             if (words.some(function (w) { return nt.some(function (t) { return t.indexOf(w) === 0; }); })) via = m.akaNames[j];
           }
         }
-        out.push({ product: p, tier: tier, lead: lead, o: order[p.ndc], typo: typo, via: via, extra: extraWords(p, words) + (askedRelease ? 0 : modifiedRelease(p) * 0.5) });
+        var vol = volumeOnly(p, nums);
+        out.push({ product: p, tier: tier, lead: lead, o: order[p.ndc], typo: typo, via: via, vol: vol || undefined, extra: extraWords(p, words) + (askedRelease ? 0 : modifiedRelease(p) * 0.5) });
       }
       return out;
     }
@@ -368,7 +392,8 @@
     }
     function isNdcQuery(q) { return !/[a-z]/i.test(q) && ndc.digits(q).length >= 5; }
     // Exact and prefix matches first, then anything found only by a different spelling.
-    function byQuality(a, b) { return ((a.typo ? 1 : 0) - (b.typo ? 1 : 0)) || (a.tier - b.tier) || ((a.lead || 0) - (b.lead || 0)) || ((a.extra || 0) - (b.extra || 0)) || (a.o - b.o); }
+    // (vol: the number typed matched only a volume, so below every dose match)
+    function byQuality(a, b) { return ((a.typo ? 1 : 0) - (b.typo ? 1 : 0)) || ((a.vol ? 1 : 0) - (b.vol ? 1 : 0)) || (a.tier - b.tier) || ((a.lead || 0) - (b.lead || 0)) || ((a.extra || 0) - (b.extra || 0)) || (a.o - b.o); }
 
     // Products. Returns { mode: 'empty' | 'text' | 'ndc', kind: 'products', results: [{ product, tier, typo }], total }
     function search(text, limit) {
