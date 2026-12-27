@@ -286,6 +286,15 @@
     return g.brand + ' is a brand of ' + g.generic + (cache[want] ? ': search for ' + g.generic.split(' ')[0] + '. ' : ', which is not on this list. ');
   }
 
+  // Text that names no drug but is printed on a pill on this list ("ML35"): say which, and how to look closer.
+  function pillHint(q) {
+    var r = Alpha.pillid ? Alpha.pillid.byImprint(q.trim()) : null;
+    if (!r) return '';
+    var p = r.product;
+    return 'A pill marked “' + q.trim() + '” is ' + p.drug + ' ' + (p.strength || '') + (r.count > 1 ? ' (or ' + (r.count - 1) + ' more)' : '') +
+      (touch() ? ': tap the Pill button to see it. ' : ': Alt+I shows it. ');
+  }
+
   // The line under the search box: what is listed and how to choose (keys, or taps on a touch screen).
   function hintFor(r, q) {
     var st = '', R = S.results, tap = touch(), bk = tap ? ' ⌫ in an empty box goes back.' : ' Shift+Tab or Backspace goes back.';
@@ -298,9 +307,9 @@
     else if (!r.total) {
       st = r.badCheck ? 'Barcode ' + q.trim() + ' fails its check digit: scan it again or type the NDC.'
         : r.badShape ? '“' + q.trim() + '” is not an NDC shape. Use 5-4-2, 4-4-2, 5-3-2 or 5-4-1, or the digits alone.'
-        : r.complete ? 'No product with NDC ' + r.complete + ' in this pharmacy.' : notStocked(q) || 'No matches for “' + q.trim() + '”.';
+        : r.complete ? 'No product with NDC ' + r.complete + ' in this pharmacy.' : notStocked(q) || pillHint(q) || 'No matches for “' + q.trim() + '”.';
     } else if (R[0] && R[0].typo) {
-      st = notStocked(q) + 'No exact match for “' + q.trim() + '”. ' + (r.total === 1 ? 'A drug with a similar spelling is' : r.total + (S.list === 'names' ? ' drugs' : ' products') + ' with similar spellings are') +
+      st = notStocked(q) + pillHint(q) + 'No exact match for “' + q.trim() + '”. ' + (r.total === 1 ? 'A drug with a similar spelling is' : r.total + (S.list === 'names' ? ' drugs' : ' products') + ' with similar spellings are') +
         ' listed, most similar first: it may be a different drug. Check the name, then ' + (tap ? 'tap to choose.' : 'choose with ↓ or a click.');
     } else if (S.ambiguous) {
       var names = []; R.forEach(function (x) { var d = x.drug || x.product.drug; if (names.indexOf(d) < 0) names.push(d); });
@@ -532,6 +541,7 @@
   function init() {
     if (!loadData()) return;
     Alpha.map.onPick = browse;
+    if (Alpha.pillid) Alpha.pillid.init({ ds: function () { return S.ds; }, open: chooseNdc, query: function () { return S.results && S.results.length && !S.results[0].typo ? '' : $('q').value.trim(); } });
     if (Alpha.pick) Alpha.pick.init({ ds: function () { return S.ds; }, product: function () { return S.product; }, open: chooseNdc, focus: function () { backToSearch($('q')); } });
     var q = $('q');
     q.addEventListener('input', runSearch);

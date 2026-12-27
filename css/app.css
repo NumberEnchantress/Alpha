@@ -482,3 +482,18 @@ button.chip:hover { border-color: var(--sel-line); }
 .cam-count { font-size: 1.25rem; font-weight: 700; margin: .6rem 0 .2rem; min-height: 1.6em; }
 .cam-tip { color: var(--muted); font-size: .9rem; margin: 0 0 .6rem; }
 
+/* Pill ID (js/ui/pillid.js) */
+.pid-fields { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: end; }
+.pid-fields label { display: flex; flex-direction: column; gap: .2rem; font-weight: 700; }
+.pid-imprint { flex: 1 1 14rem; }
+.pid-fields select { font: inherit; font-weight: 400; padding: .35rem .4rem; min-width: 7.5rem; }
+#pid-imprint { font: inherit; font-size: 1.2rem; text-transform: uppercase; letter-spacing: .04em; padding: .35rem .5rem; }
+.pid-status { margin: .7rem 0 .4rem; }
+.pid-results { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.pid-row { display: grid; gap: .1rem; width: 100%; text-align: left; font: inherit; color: inherit; background: var(--dlg-bg); border: 1px solid var(--line-soft); border-radius: 6px; padding: .45rem .6rem; cursor: pointer; }
+.pid-row:hover, .pid-row:focus-visible { border-color: var(--field-line); outline: 2px solid var(--field-line); outline-offset: 0; }
+.pid-name { font-weight: 700; }
+.pid-form, .pid-where { font-weight: 400; opacity: .85; }
+.pid-mark { font-family: ui-monospace, Consolas, monospace; letter-spacing: .05em; }
+.pid-near { font-size: .85rem; font-weight: 700; border: 1px solid currentColor; border-radius: 4px; padding: 0 .3rem; }
+.pid-note { font-size: .9rem; opacity: .85; }

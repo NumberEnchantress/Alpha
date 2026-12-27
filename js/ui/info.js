@@ -3,6 +3,17 @@
   'use strict';
   var ui = Alpha.ui, esc = ui.esc, show = ui.show, yesNo = ui.yesNo, UNKNOWN = ui.UNKNOWN;
 
+  // What the tablet or capsule looks like, from its maker's label (data/pills.js): to check a fill
+  // or a returned bottle against. Nothing when the label gives no look.
+  function looks(p) {
+    var L = Alpha.pills && window.ALPHA_PILLS ? Alpha.pills.looksOf(p, window.ALPHA_PILLS) : [];
+    if (!L.length) return '';
+    return '<dt>Looks like</dt><dd class="span i-looks" data-testid="looks">' + L.slice(0, 2).map(function (l) {
+      var d = Alpha.pills.describe(l, p.form);
+      return (d.mark ? '<b class="pid-mark">' + esc(d.mark) + '</b> · ' : 'no imprint · ') + esc(d.text);
+    }).join('<br>') + (L.length > 2 ? '<br>(or ' + (L.length - 2) + ' more)' : '') + '</dd>';
+  }
+
   // One line saying where it is, with known / estimated / unknown spelled out.
   function whereText(loc) {
     if (!loc.location) return { cls: 'unknown', text: loc.code != null ? loc.code + ' · not on the map yet' : 'Location unknown' };
@@ -145,6 +156,7 @@
         (p.aka && p.aka.length ? '<dt>Also known as</dt><dd class="span">' + esc(p.aka.join(', ')) + '</dd>' : '') +
         // (the brands of this generic, from the FDA's list: what a prescription may say instead)
         (function () { var b = Alpha.brandsOf ? Alpha.brandsOf(p) : []; return b.length ? '<dt>Brand names</dt><dd class="span" data-testid="brand-names">' + esc(b.join(', ')) + '</dd>' : ''; })() +
+        looks(p) +
         '<dt>Vial fits</dt><dd class="span">' + vials(p.vialCapacity) + '</dd>' +
       '</dl>' +
       (ui.known(p.notes) ? '<div class="notes">' + esc(p.notes) + '</div>' : '');

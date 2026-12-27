@@ -18,6 +18,7 @@
   <span id="dataset-name" class="dataset"></span>
   <span id="sample-banner" class="sample-banner" hidden>SAMPLE DATA: fictional, not for dispensing</span>
   <span class="spacer"></span>
+  <button type="button" id="pill-btn" class="btn icon-btn" aria-haspopup="dialog" aria-label="Pill ID: which product is a loose pill" title="Pill ID: which product is a loose pill (Alt+I)"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><g transform="rotate(-45 12 12)"><path d="M12 7.5H7a4.5 4.5 0 0 0 0 9h5z" fill="currentColor"/><rect x="2.5" y="7.5" width="19" height="9" rx="4.5"/></g></svg></button>
   <button type="button" id="camera-btn" class="btn icon-btn" aria-haspopup="dialog" aria-label="Camera: count pills or scan a code"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
   <button type="button" id="theme-btn" class="btn icon-btn" aria-label="Dark mode" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="i-moon"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></g><g class="i-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g></svg></button>
   <button type="button" id="help-btn" class="btn" aria-haspopup="dialog">Keys <kbd>?</kbd></button>
@@ -61,6 +62,7 @@
     <tr><td><kbd>Enter</kbd> <kbd>Tab</kbd></td><td>choose: a drug, then its form, strength and NDC (a stage with one choice is passed over); on a product, the search text is selected for the next search</td></tr>
     <tr><td><kbd>Shift</kbd>+<kbd>Tab</kbd>, <kbd>Backspace</kbd></td><td>in an empty box: back to the stage before</td></tr>
     <tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>on a product: open it and add it to the pick list (the list is in walking order, numbered as on the map)</td></tr>
+    <tr><td><kbd>Alt</kbd>+<kbd>I</kbd></td><td>Pill ID: which product is a loose pill, by what is printed on it, its colour and shape</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>clear the search</td></tr>
     <tr><td><kbd>?</kbd></td><td>this help (when not typing)</td></tr>
     <tr><td><kbd>,</kbd></td><td>settings (when not typing)</td></tr>
@@ -70,6 +72,7 @@
   <form method="dialog"><button class="btn">Close</button></form>
 </dialog>
 
+<dialog id="pillid" class="dialog wide" aria-labelledby="pillid-title"></dialog>
 <dialog id="camera" class="dialog wide cam" aria-labelledby="camera-title"></dialog>
 <dialog id="settings" class="dialog" aria-labelledby="settings-title"></dialog>
 <dialog id="presets" class="dialog wide" aria-labelledby="presets-title"></dialog>
@@ -85,9 +88,11 @@
 <script src="js/core/presets.js"></script>
 <script src="js/core/route.js"></script>
 <script src="js/core/brands.js"></script>
+<script src="js/core/pills.js"></script>
 <script src="data/sample/pharmacy.js"></script>
 <script src="data/sim/pharmacy.js"></script>
 <script src="data/brands.js"></script>
+<script src="data/pills.js"></script>
 <!-- Optional data file made with the importer, if present. A missing file is expected and harmless. -->
 <script src="../data/local/store.js" onerror="this.remove()"></script>
 <script src="js/ui/util.js"></script>
@@ -98,6 +103,7 @@
 <script src="js/ui/presetsui.js"></script>
 <script src="js/ui/settings.js"></script>
 <script src="js/ui/picklist.js"></script>
+<script src="js/ui/pillid.js"></script>
 <script src="js/ui/app.js"></script>
 <script src="js/ui/camload.js"></script>
 </body>
