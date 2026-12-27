@@ -10,7 +10,7 @@
   var session = 0, said = '', stream = null, video = null, view = null, work = null, raf = 0, last = 0, frozen = false, result = null, recent = [];
   var MAX = 480, EVERY = 250;   // work size (longest side, px) and ms between counts
   var SCAN_MAX = 1280, SCAN_EVERY = 150;   // the same for Scan: barcodes need the detail
-  var mode = 'count', native = null, testing = null, busy = false, lastCode = '', hits = 0;
+  var mode = 'count', native = null, testing = null, testedAt = 0, busy = false, lastCode = '', hits = 0, torch = false;
   var TIPS = {
     count: 'The grey tray works for every pill colour; white pills on clear plastic over white are counted with less confidence. Even light, one layer, ' +
       'and the tray filling the edges of the picture. Outlined in red: check these.',
@@ -32,13 +32,15 @@
       '<p class="cam-msg" hidden></p></div>' +
       '<p class="cam-count" aria-live="polite"></p>' +
       '<p class="cam-tip"></p>' +
-      '<div class="dialog-actions"><button type="button" class="btn" data-act="freeze" aria-pressed="false">Freeze</button> ' +
+      '<div class="dialog-actions"><button type="button" class="btn" data-act="light" aria-pressed="false" hidden>Light</button> ' +
+      '<button type="button" class="btn" data-act="freeze" aria-pressed="false">Freeze</button> ' +
       '<button type="button" class="btn" data-act="close">Close</button></div>';
     view = $('.cam-view');
     work = document.createElement('canvas');
     video = document.createElement('video'); video.muted = true; video.playsInline = true; video.setAttribute('playsinline', '');
     $('[data-act=close]').addEventListener('click', function () { dlg.close(); });
     $('[data-act=freeze]').addEventListener('click', toggleFreeze);
+    $('[data-act=light]').addEventListener('click', function () { setTorch(!torch); });
     $('.cam-modes').addEventListener('change', function (e) { if (e.target.name === 'cam-mode') setMode(e.target.value); });
     dlg.addEventListener('close', stop);
     built = true;
@@ -62,6 +64,7 @@
       .then(function (s) {
         if (mine !== session || !dlg.open) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
         stream = s; video.srcObject = s;
+        tune(s);
         return video.play().then(function () { raf = requestAnimationFrame(tick); });
       })
       .catch(function (e) {
@@ -79,7 +82,7 @@
     stream = null; if (video) video.srcObject = null;
     // drop the last frame: nothing of it stays
     [view, work].forEach(function (c) { if (c) { c.width = 1; c.height = 1; } });
-    result = null; recent = []; busy = false; lastCode = ''; hits = 0;
+    result = null; recent = []; busy = false; lastCode = ''; hits = 0; torch = false;
   }
 
   // Count or Scan. `quiet`: on open, without saving the choice again.
@@ -100,8 +103,30 @@
   // The browser's BarcodeDetector, if it really reads: on Android it needs a Google Play services
   // module, and without it detect() finds nothing rather than failing. So it must read a UPC drawn
   // here before it is trusted; until then, and if it fails, js/core/upc.js reads.
+  // The phone's own light (if the camera has one) and continuous focus (labels are read close up).
+  function tune(s) {
+    var t = s.getVideoTracks && s.getVideoTracks()[0], caps = {};
+    try { caps = (t && t.getCapabilities && t.getCapabilities()) || {}; } catch (e) { /* none */ }
+    var b = $('[data-act=light]');
+    torch = false; b.hidden = !caps.torch; b.setAttribute('aria-pressed', 'false'); b.textContent = 'Light';
+    if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) {
+      t.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () { /* keeps its own */ });
+    }
+  }
+  function setTorch(on) {
+    var t = stream && stream.getVideoTracks()[0], b = $('[data-act=light]');
+    if (!t) return;
+    t.applyConstraints({ advanced: [{ torch: on }] }).then(function () {
+      torch = on; b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'Light off' : 'Light';
+    }, function () { b.hidden = true; });
+  }
+
+  // A failed test is tried again on a later open (after half a minute): on a phone the reader's
+  // module may still have been downloading the first time.
   function selfTest() {
+    if (native === false && !testing && Date.now() - testedAt > 30000) native = null;
     if (native !== null || testing || !('BarcodeDetector' in window)) return;
+    testedAt = Date.now();
     testing = Promise.resolve().then(function () { return BarcodeDetector.getSupportedFormats(); }).then(function (have) {
       var want = ['data_matrix', 'upc_a', 'ean_13'].filter(function (f) { return have.indexOf(f) >= 0; });
       if (want.indexOf('upc_a') < 0 && want.indexOf('ean_13') < 0) return false;
@@ -113,7 +138,7 @@
       return det.detect(c).then(function (r) {
         return r.some(function (b) { return toUpc(b) === code; }) ? det : false;
       });
-    }).then(function (d) { native = d; }, function () { native = false; });
+    }).then(function (d) { native = d; testing = null; }, function () { native = false; testing = null; });
   }
 
   // The 12-digit drug UPC a detected code holds, or null (then it is dropped unread).
