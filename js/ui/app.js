@@ -38,6 +38,7 @@
       : S.ds.meta.sample ? 'SAMPLE DATA: fictional, not for dispensing'
       : 'Imported products on the SAMPLE layout: map and shelf positions are not real';
     Alpha.map.init($('map'), S.ds.layout);
+    if (Alpha.pick) Alpha.pick.reload();
     Alpha.info.renderBaskets($('baskets'), Alpha.settings.scheme(S.ds), Alpha.settings.schemeProblem(S.ds));
     if (S.issues.errors.length && window.console) console.warn('Alpha data problems:', S.issues.errors);
     return true;
@@ -88,7 +89,10 @@
   // closes and the info pane and map show. Keyboard and mouse: as before.
   var coarse = window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
   function touch() { return !!(coarse && coarse.matches); }
-  function opened() { if (touch()) $('q').blur(); }
+  function opened() {
+    if (Alpha.pick) Alpha.pick.opened(S.product); // ("add each product I open")
+    if (touch()) $('q').blur();
+  }
 
   function runSearch() {
     var q = $('q').value;
@@ -342,6 +346,7 @@
     // The shelf column stays in place (re-flowing the grid on first use was the
     // slowest step); it shows a placeholder until something is chosen.
     Alpha.elevation.render($('elev'), loc, S.product);
+    if (Alpha.pick) Alpha.pick.decorate($('info'), S.product);
   }
 
   // After a dialog closes, the search box takes the focus again, except on a
@@ -413,7 +418,15 @@
       if (S.active < 0 && S.results.length && !S.results[0].typo && !S.ambiguous) { S.active = 0; updateActive(); }
       if (S.list !== 'products') { if (S.active >= 0) pick(S.active); return; }
       e.target.select(); // the next scan or typed search replaces the text
-      if (S.active >= 0) { take(S.active); showShelf(); }
+      if (S.active >= 0) {
+        var p = S.results[S.active].product, had = Alpha.pick && Alpha.pick.has(p);
+        take(S.active); showShelf();
+        // Shift+Enter: on the pick list too
+        if (e.shiftKey && Alpha.pick) {
+          Alpha.pick.add(p);
+          $('status').textContent = (had ? 'Already on the pick list: ' : 'Added to the pick list: ') + Alpha.ui.name(p) + '.';
+        }
+      }
     } else if (e.key === 'Tab' && !e.shiftKey && !mod) {
       // Tab chooses like Enter where a choice leads on; otherwise it moves focus as usual.
       if (S.list !== 'products' && S.active >= 0) { e.preventDefault(); pick(S.active); }
@@ -500,6 +513,7 @@
   function init() {
     if (!loadData()) return;
     Alpha.map.onPick = browse;
+    if (Alpha.pick) Alpha.pick.init({ ds: function () { return S.ds; }, product: function () { return S.product; }, open: chooseNdc });
     var q = $('q');
     q.addEventListener('input', runSearch);
     q.addEventListener('keydown', onInputKey);

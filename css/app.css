@@ -23,6 +23,7 @@
   --sel-bg: #fff6c0; --sel-line: #000;
   --alert-ink: #000;
   --unk-bg: #eee; --unk-line: #888; --unk-ink: #6b6b6b;
+  --route: #6a1b9a; --route-ink: #ffffff; /* the pick list's walk on the map */
   --notes-bg: #f3f3f3; --th-bg: #eee;
   --swatch-line: #000; --chip-line: #888;
   --robot-bg: #e8dcf5; --robot-line: #000;
@@ -62,6 +63,7 @@
   --field-line: #9aa1a9;
   --dlg-bg: #1c1f24; --dlg-ink: #ebebe8;
   --sel-bg: #3d3712; --sel-line: #ffd400;
+  --route: #c9a3ff; --route-ink: #111111;
   --alert-ink: #ebebe8;
   --unk-bg: #2c3036; --unk-line: #8a9098; --unk-ink: #a9aeb5;
   --notes-bg: #262a30; --th-bg: #2c3036;
@@ -143,6 +145,37 @@ button.chip:hover { border-color: var(--sel-line); }
 .r-meta { font-size: .88rem; color: var(--muted); }
 .r-meta .ndc { font-family: var(--mono); color: var(--ink); }
 .r-typo { font-size: .85rem; font-weight: 700; background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--alert-ink); padding: 0 .3rem; white-space: normal; }
+
+/* Pick list (2026-12-26): between the results and the product, in walking order */
+.pick { flex: none; max-height: 34%; overflow-y: auto; padding: .35rem .7rem .45rem; border-bottom: 2px solid var(--rule); }
+.pick-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
+.pick-title { margin: 0; font-size: 1.05rem; }
+.pick-left { font-weight: 400; color: var(--muted); font-size: .92rem; margin-left: .3rem; }
+.pick-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; margin-left: auto; font-size: .9rem; }
+.pick-auto { display: inline-flex; align-items: center; gap: .25rem; cursor: pointer; }
+.pick-tools .btn[aria-pressed="true"] { background: var(--sel-bg); border-color: var(--sel-line); }
+.pick-undo { margin: .3rem 0 0; }
+.pick-list { list-style: none; margin: .3rem 0 0; padding: 0; }
+.pk { display: grid; grid-template-columns: auto 1.7rem 1fr auto; align-items: center; gap: .35rem; padding: .12rem .2rem; border: 2px solid transparent; border-radius: 6px; }
+.pk + .pk { border-top-color: var(--rule-soft); }
+.pk.current { background: var(--sel-bg); border-color: var(--sel-line); }
+.pk-done { width: 1.25rem; height: 1.25rem; margin: 0; cursor: pointer; }
+.pk-n { font-weight: 800; text-align: center; color: var(--route-ink); background: var(--route); border-radius: 50%; min-width: 1.6rem; height: 1.6rem; line-height: 1.6rem; font-size: .88rem; }
+.pk-open { font: inherit; text-align: left; background: none; border: 0; padding: .15rem 0; color: var(--ink); cursor: pointer; }
+.pk-open:hover { text-decoration: underline; }
+.pk-where { display: block; font-size: .88rem; color: var(--muted); }
+.pk-del { min-width: 2rem; }
+.pk.done .pk-open { text-decoration: line-through; color: var(--muted); }
+.pk.done .pk-n { background: var(--line-soft); }
+.pick-add { margin: .25rem 0 .1rem; }
+.pick-add .btn[aria-pressed="true"] { background: var(--sel-bg); border-color: var(--sel-line); }
+.pick-key { margin-left: .2rem; }
+.map .route-line { fill: none; stroke: var(--route); stroke-width: 3px; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; opacity: .85; }
+.map .route-start { fill: var(--route); stroke: var(--panel); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.map .route-stop circle { fill: var(--route); stroke: var(--panel); stroke-width: .45; }
+.map .route-stop text { fill: var(--route-ink); font-weight: 800; }
+.map .route-stop.done circle { fill: var(--line-soft); }
+.map .route-stop.current circle { stroke: var(--ink); stroke-width: .7; }
 
 /* Info */
 .info { flex: 1; overflow-y: auto; padding: .5rem .7rem .8rem; }

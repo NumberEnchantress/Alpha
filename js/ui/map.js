@@ -102,6 +102,8 @@
           '</g>');
       });
     });
+    // The pick list's walk, drawn by route(): over the sections, under the marker.
+    parts.push('<g id="map-route" class="route" visibility="hidden"></g>');
     // Where to stand: a disc with a pointer, placed by show().
     // Drawn last, so nothing covers it. Its contents are in standard units and
     // the group is scaled by k.
@@ -206,7 +208,8 @@
     // Draw highlighted units last so their outlines sit on top. (Moving a
     // focused section drops its focus, so a section chosen by key keeps it.)
     var hadFocus = document.activeElement;
-    lastHi.forEach(function (g) { g.parentNode.insertBefore(g, marker); });
+    var routeLayer = svg.querySelector('#map-route') || marker;
+    lastHi.forEach(function (g) { g.parentNode.insertBefore(g, routeLayer); });
     if (hadFocus && lastHi.indexOf(hadFocus) >= 0 && document.activeElement !== hadFocus) try { hadFocus.focus({ preventScroll: true }); } catch (e) { /* older browsers */ }
     var where = L.code + (L.name && L.name !== L.code ? ' · ' + L.name : '');
     if (L.units.length > 1) {
@@ -425,7 +428,29 @@
     });
   }
 
+  // The pick list's walk (picklist.js, 2026-12-26): the way as a line, a numbered disc at each
+  // stop (where to stand), and a small square where it starts. r = { start, legs, stops: [{ unit,
+  // n, done, current }] }, or null to clear it.
+  function route(r) {
+    var g = svg && svg.querySelector('#map-route');
+    if (!g) return;
+    if (!r || !r.stops || !r.stops.length) { g.innerHTML = ''; g.setAttribute('visibility', 'hidden'); return; }
+    var f = function (v) { return Math.round(v * 100) / 100; };
+    var parts = [];
+    var d = (r.legs || []).map(function (leg) { return 'M' + leg.map(function (p) { return f(p[0]) + ' ' + f(p[1]); }).join('L'); }).join('');
+    if (d) parts.push('<path class="route-line" d="' + d + '"/>');
+    if (r.start) parts.push('<rect class="route-start" x="' + f(r.start[0] - 1.3 * k) + '" y="' + f(r.start[1] - 1.3 * k) + '" width="' + f(2.6 * k) + '" height="' + f(2.6 * k) + '" rx="' + f(0.4 * k) + '"/>');
+    r.stops.forEach(function (s) {
+      var u = s.unit, p = standPoint(u);
+      if (!p) { var b = bbox(u.rect); p = [b.x + b.w / 2, b.y + b.h / 2]; }
+      parts.push('<g class="route-stop' + (s.done ? ' done' : '') + (s.current ? ' current' : '') + '" transform="translate(' + f(p[0]) + ' ' + f(p[1]) + ') scale(' + k + ')">' +
+        '<circle r="2.3"/><text y="0.1" font-size="' + (s.n > 9 ? 2.4 : 2.9) + '">' + esc(String(s.n)) + '</text></g>');
+    });
+    g.innerHTML = parts.join('');
+    g.setAttribute('visibility', 'visible');
+  }
+
   function cssEsc(s) { return String(s).replace(/["\\]/g, '\\$&'); }
 
-  Alpha.map = { init: init, show: show, zoom: function () { return z; } };
+  Alpha.map = { init: init, show: show, route: route, zoom: function () { return z; } };
 })(window.Alpha);
