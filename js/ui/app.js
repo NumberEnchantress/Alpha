@@ -90,7 +90,8 @@
   var coarse = window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
   function touch() { return !!(coarse && coarse.matches); }
   function opened() {
-    if (Alpha.pick) Alpha.pick.opened(S.product); // ("add each product I open")
+    // (the pick list's "when I open a product": not for a product opened from the list or a "Show" button)
+    if (Alpha.pick && !S.byButton) Alpha.pick.opened(S.product);
     if (touch()) $('q').blur();
   }
 
@@ -363,7 +364,8 @@
     var input = $('q');
     resetStages();
     input.value = Alpha.ndc.format(n);
-    runSearch();
+    S.byButton = true;
+    try { runSearch(); } finally { S.byButton = false; }
     if (touch()) { input.blur(); return; } // (no keyboard over the product just opened)
     input.focus();
     input.select();
@@ -513,7 +515,7 @@
   function init() {
     if (!loadData()) return;
     Alpha.map.onPick = browse;
-    if (Alpha.pick) Alpha.pick.init({ ds: function () { return S.ds; }, product: function () { return S.product; }, open: chooseNdc });
+    if (Alpha.pick) Alpha.pick.init({ ds: function () { return S.ds; }, product: function () { return S.product; }, open: chooseNdc, focus: function () { backToSearch($('q')); } });
     var q = $('q');
     q.addEventListener('input', runSearch);
     q.addEventListener('keydown', onInputKey);

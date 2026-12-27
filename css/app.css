@@ -168,6 +168,8 @@ button.chip:hover { border-color: var(--sel-line); }
 .pk.done .pk-open { text-decoration: line-through; color: var(--muted); }
 .pk.done .pk-n { background: var(--line-soft); }
 .pick-add { margin: .25rem 0 .1rem; }
+.pick-warn { margin: .3rem 0; padding: .3rem .5rem; background: var(--danger-bg); border: 2px solid var(--danger-line); border-radius: 6px; }
+#pick-mode { font: inherit; font-size: .9rem; padding: .1rem .2rem; border: 2px solid var(--btn-line); border-radius: 6px; background: var(--btn-bg); color: var(--btn-ink); }
 .pick-add .btn[aria-pressed="true"] { background: var(--sel-bg); border-color: var(--sel-line); }
 .pick-key { margin-left: .2rem; }
 .map .route-line { fill: none; stroke: var(--route); stroke-width: 3px; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; opacity: .85; }

@@ -1,13 +1,14 @@
 /* Pick list (2026-12-26): several products to fetch or put away in one walk. Add the open product
-   (the button on its card, or Shift+Enter), or switch on "add each product I open" and scan or type
-   one NDC after another. The list is in walking order (js/core/route.js): numbered like the stops on
+   (the button on its card, or Shift+Enter), or set "When I open a product" to add it and scan or
+   type one NDC after another. Set it to tick off, and each product scanned while picking is ticked
+   off, or, if it is not on the list, the card says so (a wrong bottle shows at once). The list is in walking order (js/core/route.js): numbered like the stops on
    the map, where the route is drawn, and products at one section share a number, top shelf first.
    Tick each off as it is picked. Only NDCs are kept, in this browser (localStorage alpha.pick);
    no quantities and nothing about a patient. */
 (function (Alpha) {
   'use strict';
   var esc = Alpha.ui.esc, KEY = 'alpha.pick';
-  var ctx = null, items = [], done = {}, auto = false, showRoute = true, current = null, undo = null, undoTimer = 0;
+  var ctx = null, items = [], done = {}, mode = 'show', MODES = { show: 1, add: 1, tick: 1 }, showRoute = true, current = null, undo = null, undoTimer = 0;
   var planned = null; // { key, rows, stops, plan }
 
   function load() {
@@ -16,12 +17,12 @@
       if (v && Array.isArray(v.ndcs)) {
         items = v.ndcs.filter(function (n) { return typeof n === 'string' && /^\d{11}$/.test(n); });
         done = {}; (v.done || []).forEach(function (n) { if (items.indexOf(n) >= 0) done[n] = true; });
-        auto = !!v.auto; showRoute = v.route !== false;
+        mode = MODES[v.mode] ? v.mode : 'show'; showRoute = v.route !== false;
       }
     } catch (e) { /* no storage: the list lasts until the page closes */ }
   }
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify({ v: 1, ndcs: items, done: Object.keys(done), auto: auto, route: showRoute })); } catch (e) { /* not kept */ }
+    try { localStorage.setItem(KEY, JSON.stringify({ v: 1, ndcs: items, done: Object.keys(done), mode: mode, route: showRoute })); } catch (e) { /* not kept */ }
   }
 
   function byNdc() {
@@ -75,7 +76,10 @@
     var h = '<div class="pick-head"><h2 class="pick-title">Pick list <span class="pick-left">' +
       (items.length ? (left ? left + ' of ' + items.length + ' to go' : 'all ' + items.length + ' picked') : 'empty') + '</span></h2>' +
       '<div class="pick-tools">' +
-      '<label class="pick-auto"><input type="checkbox" id="pick-auto"' + (auto ? ' checked' : '') + '> Add each product I open</label>' +
+      '<label class="pick-auto">When I open a product: <select id="pick-mode">' +
+        [['show', 'just show it'], ['add', 'add it to the list'], ['tick', 'tick it off the list']].map(function (o) {
+          return '<option value="' + o[0] + '"' + (mode === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+        }).join('') + '</select></label>' +
       (pl.stops.length ? '<button type="button" class="btn small" id="pick-route" aria-pressed="' + showRoute + '">Route on map</button>' : '') +
       (items.length ? '<button type="button" class="btn small" id="pick-clear">Clear</button>' : '') +
       '</div></div>';
@@ -116,7 +120,8 @@
       var on = items.indexOf(p.ndc) >= 0;
       var at = info.querySelector('.i-ndc-src') || info.querySelector('.i-ndc');
       (at || info).insertAdjacentHTML(at ? 'afterend' : 'beforeend', '<p class="pick-add"><button type="button" class="btn small" id="pick-toggle" aria-pressed="' + on + '">' +
-        (on ? 'On the pick list ✓' : 'Add to pick list') + '</button> <span class="small muted pick-key">Shift+Enter</span></p>');
+        (on ? 'On the pick list ✓' : 'Add to pick list') + '</button> <span class="small muted pick-key">Shift+Enter</span></p>' +
+        (mode === 'tick' && !on && items.length ? '<p class="pick-warn" role="alert"><strong>NOT ON THE PICK LIST.</strong> Check this is the product you meant.</p>' : ''));
     }
     // the current row and stop are marked; the list itself stays as it is
     var el = document.getElementById('pick');
@@ -150,7 +155,12 @@
     // a click keeps the focus in the search box, as the results list does (a scanner keeps typing there)
     el.addEventListener('mousedown', function (e) { if (e.target.closest('button')) e.preventDefault(); });
     el.addEventListener('change', function (e) {
-      if (e.target.id === 'pick-auto') { auto = e.target.checked; save(); return; }
+      if (e.target.id === 'pick-mode') {
+        mode = MODES[e.target.value] ? e.target.value : 'show'; save();
+        say(mode === 'add' ? 'Each product you open now goes on the pick list.' : mode === 'tick' ? 'Each product you open now is ticked off the pick list; one not on it is flagged.' : 'Opening a product leaves the pick list as it is.');
+        ctx.focus();
+        return;
+      }
       if (e.target.classList.contains('pk-done')) {
         var n = e.target.closest('.pk').getAttribute('data-ndc');
         if (e.target.checked) done[n] = true; else delete done[n];
@@ -191,7 +201,17 @@
     init: init, render: render, decorate: decorate, add: add, toggle: toggle,
     has: function (p) { return !!p && items.indexOf(p.ndc) >= 0; },
     // a product opened on purpose (Enter, a click, a scan): added when "add each" is on
-    opened: function (p) { if (auto && add(p)) say('Added to the pick list: ' + Alpha.ui.name(p) + '.'); },
+    opened: function (p) {
+      if (!p) return;
+      if (mode === 'add' && add(p)) say('Added to the pick list: ' + Alpha.ui.name(p) + '.');
+      else if (mode === 'tick' && items.length) {
+        if (items.indexOf(p.ndc) < 0) { say('Not on the pick list: ' + Alpha.ui.name(p) + '.'); return; }
+        var was = done[p.ndc];
+        done[p.ndc] = true; save(); render();
+        var left = items.filter(function (x) { return !done[x]; }).length;
+        say((was ? 'Already ticked: ' : 'Picked: ') + Alpha.ui.name(p) + '. ' + (left ? left + ' to go.' : 'Everything on the pick list is picked.'));
+      }
+    },
     // another list of products was loaded: the same NDCs are looked up in it
     reload: function () { planned = null; render(); },
     list: function () { return items.slice(); }
