@@ -102,7 +102,7 @@
     var scale = svg.__scale || 4;
     if (svg.__labelled === scale) return;
     svg.__labelled = scale;
-    var fs = MIN_PX / scale, lineH = fs * 1.15;
+    var fs = minPx() / scale, lineH = fs * 1.15;
     var gs = svg.querySelectorAll('.s-bottle');
     for (var i = 0; i < gs.length; i++) {
       var g = gs[i], old = g.querySelectorAll('.b-label, .b-text');
@@ -138,12 +138,32 @@
   // Text drawn on the shelf is at least this many screen pixels; a label
   // that would be smaller goes in the caption instead (as normal text).
   var MIN_PX = 11;
+  // The browser's own text zoom (Android's text size, for one): it makes the page's text larger but
+  // not drawn text, so the drawing's text grows by it too (2026-12-26). Measured on a hidden 100px
+  // letter, watched for changes; Alpha's own text size setting is not in it.
+  var probe = null, zoom = 1;
+  function minPx() {
+    if (!probe && document.body) {
+      probe = document.createElement('span'); probe.setAttribute('aria-hidden', 'true'); probe.textContent = 'x';
+      probe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none;font:100px/1 sans-serif;white-space:nowrap';
+      document.body.appendChild(probe);
+      zoom = zoomOf(probe.offsetHeight);
+      if (ro) ro.observe(probe);
+    }
+    return MIN_PX * zoom;
+  }
+  function zoomOf(h) { return Math.max(1, Math.round((h || 100) / 5) / 20); }   // in steps of 0.05, never below 1
   // Screen pixels per drawing unit, from a ResizeObserver (no layout read
   // while typing). Unknown until the first observation: then the label is
   // drawn, and checked again as soon as the size is known.
   var last = null;
   var ro = window.ResizeObserver ? new ResizeObserver(function (entries) {
     entries.forEach(function (e) {
+      if (e.target === probe) {
+        var zz = zoomOf(e.contentRect.height);
+        if (zz !== zoom) { zoom = zz; if (last) last.svg.__labelled = null; }
+        return;
+      }
       var vb = e.target.viewBox && e.target.viewBox.baseVal;
       if (vb && vb.width && vb.height) e.target.__scale = Math.min(e.contentRect.width / vb.width, e.contentRect.height / vb.height);
     });
@@ -174,7 +194,7 @@
         if (!row || row.querySelector('.s-bottle.labelled')) return;
         var yy = Number(row.getAttribute('data-y')), hh = Number(row.getAttribute('data-h')), t1 = trim(rg.from === rg.to ? rg.from : rg.from + ' – ' + rg.to, 34);
         var f1 = Math.min(4.6, hh * 0.5, 80 / Math.max(Alpha.ui.textEm(t1), 5));
-        if (!svg.__scale || f1 * svg.__scale >= MIN_PX) row.appendChild(text('s-label', yy + hh / 2, f1, t1));
+        if (!svg.__scale || f1 * svg.__scale >= minPx()) row.appendChild(text('s-label', yy + hh / 2, f1, t1));
       });
       return true;
     }
@@ -196,7 +216,7 @@
     // Both lines share one size that fits the row height and the shelf width (80 units).
     var widest = Math.max(Alpha.ui.textEm(line1), Alpha.ui.textEm(line2), 5); // in em (bold), see ui.textEm
     var fs = Math.min(5.6, h * 0.4, 80 / widest);
-    var shown = !svg.__scale || fs * svg.__scale >= MIN_PX;
+    var shown = !svg.__scale || fs * svg.__scale >= minPx();
     if (shown) {
       g.appendChild(text('s-label', y + h / 2 - fs * 0.55, fs, line1));
       g.appendChild(text(est ? 's-est' : 's-label', y + h / 2 + fs * 0.6, fs, line2));
@@ -275,13 +295,14 @@
       // (no layout read while typing); until then the label is drawn, and it
       // moves to the caption a frame later if it turns out under MIN_PX.
       if (ro && cache) ro.unobserve(cache.node);
-      box.innerHTML = drawing(loc); cache = { unit: loc.unit, node: box.firstChild, minH: minSize(loc.unit).h, minW: minSize(loc.unit).w };
+      box.innerHTML = drawing(loc); cache = { unit: loc.unit, node: box.firstChild };
       if (ro) ro.observe(cache.node);
     }
     // Never so short that shelf numbers drop under MIN_PX (Large and Larger
     // text leave less room): the pane scrolls instead.
-    box.style.minHeight = cache.minH + 'px';
-    box.style.minWidth = cache.minW + 'px';
+    var ms = minSize(loc.unit);
+    box.style.minHeight = ms.h + 'px';
+    box.style.minWidth = ms.w + 'px';
     last = { svg: cache.node, loc: loc, p: p, el: el };
     place(last);
     keepShown(el);
@@ -289,7 +310,7 @@
   // Height and width in pixels at which a unit's shelf numbers are MIN_PX
   // (plus a margin; the width also covers the box's side padding).
   function minSize(u) {
-    var n = u.shelves, rowH = Math.min(14, 150 / n), H = 4 + n * rowH + 6, per = (MIN_PX + 0.5) / Math.min(7, rowH * 0.6);
+    var n = u.shelves, rowH = Math.min(14, 150 / n), H = 4 + n * rowH + 6, per = (minPx() + 0.5) / Math.min(7, rowH * 0.6);
     return { h: Math.ceil(H * per), w: Math.ceil(100 * per) + 16 };
   }
   var cache = null;
